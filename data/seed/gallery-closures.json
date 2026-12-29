@@ -1,0 +1,57 @@
+{
+  "museum_id": "nmk",
+  "updated_at": "2026-12-29",
+  "phase1_open_galleries": ["청자실", "분청사기·백자실"],
+  "closures": [
+    {
+      "id": "nmk-buddhist-sculpture",
+      "museum_id": "nmk",
+      "gallery_name": "불교조각실",
+      "keywords": ["불교조각", "조각공예관 불교조각"],
+      "closed_until": "2027-03-18",
+      "partial": false,
+      "exclude_by_default": true,
+      "reason": "상설전시실 개편·휴실 안내 (3월 18일까지)"
+    },
+    {
+      "id": "nmk-metal-craft",
+      "museum_id": "nmk",
+      "gallery_name": "금속공예실",
+      "keywords": ["금속공예"],
+      "closed_until": "2027-03-18",
+      "partial": false,
+      "exclude_by_default": true,
+      "reason": "상설전시실 개편·휴실 안내 (3월 18일까지)"
+    },
+    {
+      "id": "nmk-buddhist-painting",
+      "museum_id": "nmk",
+      "gallery_name": "불교회화실",
+      "keywords": ["불교회화"],
+      "closed_until": "2027-03-18",
+      "partial": false,
+      "exclude_by_default": true,
+      "reason": "상설전시실 개편·휴실 안내 (3월 18일까지)"
+    },
+    {
+      "id": "nmk-wood-lacquer",
+      "museum_id": "nmk",
+      "gallery_name": "목칠공예실",
+      "keywords": ["목칠공예", "목칠"],
+      "closed_until": "2027-03-18",
+      "partial": false,
+      "exclude_by_default": true,
+      "reason": "상설전시실 개편·휴실 안내 (3월 18일까지)"
+    },
+    {
+      "id": "nmk-calligraphy-painting-partial",
+      "museum_id": "nmk",
+      "gallery_name": "서화실 일부",
+      "keywords": ["서화실", "서화관", "서화"],
+      "closed_until": "2027-02-21",
+      "partial": true,
+      "exclude_by_default": true,
+      "reason": "서화실 일부 휴실 안내 (2월 21일까지)"
+    }
+  ]
+}

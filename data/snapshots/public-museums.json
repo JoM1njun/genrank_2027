@@ -1,0 +1,22 @@
+{
+  "schema_version": "1.0.0",
+  "source": "PUBLIC_MUSEUM_INFO",
+  "generated_at": "2026-12-29T13:48:06.383Z",
+  "mode": "seed-fallback",
+  "total_count": 1,
+  "items": [
+    {
+      "name": "국립중앙박물관",
+      "type": "국립",
+      "road_address": "서울특별시 용산구 서빙고로 137",
+      "lot_address": "서울특별시 용산구 용산동6가 168-6",
+      "latitude": "37.5238506",
+      "longitude": "126.9804702",
+      "phone": "02-2077-9000",
+      "homepage_url": "https://www.museum.go.kr",
+      "weekday_open": "10:00",
+      "weekday_close": "18:00",
+      "holiday_info": "1월 1일, 설날·추석 당일, 상설전시실 일부 휴실 별도 공지"
+    }
+  ]
+}

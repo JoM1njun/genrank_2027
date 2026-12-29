@@ -1,0 +1,17 @@
+#!/usr/bin/env sh
+# Local pre-push guard for genrank_2027 ("하나만 보고 나오기")
+# Policy: NO AUTO COMMIT / NO AUTO PUSH
+
+set -eu
+
+if [ "${ALLOW_MANUAL_PUSH:-0}" != "1" ]; then
+  echo ""
+  echo "[BLOCKED] NO AUTO PUSH 정책에 따라 자동/일반 git push가 차단되었습니다."
+  echo "원격 저장소 반영은 사용자가 직접 수동으로만 진행합니다:"
+  echo "  PowerShell: \$env:ALLOW_MANUAL_PUSH='1'; git push origin main; Remove-Item Env:ALLOW_MANUAL_PUSH"
+  echo "  Git Bash:   ALLOW_MANUAL_PUSH=1 git push origin main"
+  echo ""
+  exit 1
+fi
+
+exit 0

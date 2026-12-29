@@ -1,0 +1,52 @@
+{
+  "schema_version": "1.0.0",
+  "week_start": "2026-12-27",
+  "first_measured_week": "2026-12-20",
+  "measured_week_count": 2,
+  "generated_at": "2026-12-29T13:48:06.262Z",
+  "museums": [
+    {
+      "museum_id": "nmk",
+      "museum_name": "국립중앙박물관",
+      "ai_mentioned_artifacts": [
+        "경천사지 십층석탑",
+        "반가사유상",
+        "백자 달항아리",
+        "신라 금관",
+        "청자 상감운학문 매병"
+      ],
+      "closed_galleries_active": [
+        {
+          "gallery_name": "불교조각실",
+          "closed_until": "2027-03-18",
+          "mentioned_in_ai_answers": false
+        },
+        {
+          "gallery_name": "금속공예실",
+          "closed_until": "2027-03-18",
+          "mentioned_in_ai_answers": false
+        },
+        {
+          "gallery_name": "불교회화실",
+          "closed_until": "2027-03-18",
+          "mentioned_in_ai_answers": false
+        },
+        {
+          "gallery_name": "목칠공예실",
+          "closed_until": "2027-03-18",
+          "mentioned_in_ai_answers": false
+        },
+        {
+          "gallery_name": "서화실 일부",
+          "closed_until": "2027-02-21",
+          "mentioned_in_ai_answers": false
+        }
+      ],
+      "total_ai_answers_checked": 6,
+      "answers_mentioning_closed_galleries": 0,
+      "source_question_urls": [
+        "https://www.genrank.com/questions/korea-museum-recommendation"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,110 @@
+{
+  "schema_version": "1.0.0",
+  "week_start": "2026-12-27",
+  "first_measured_week": "2026-12-20",
+  "measured_week_count": 2,
+  "generated_at": "2026-12-29T13:48:06.260Z",
+  "mode": "seed-fallback",
+  "attribution": {
+    "credit": "출처 GenRank.com",
+    "site_url": "https://www.genrank.com"
+  },
+  "sync_audit": {
+    "categories_checked": 0,
+    "questions_checked": 0,
+    "batches_requested": 0,
+    "not_modified_304_count": 0,
+    "stale_responses": [],
+    "redirects": [],
+    "retired_resources": []
+  },
+  "excluded_entities": [
+    {
+      "canonical": "경천사지 십층석탑",
+      "normalized_key": "경천사지십층석탑",
+      "category": "artifact",
+      "aliases": [
+        "경천사지 십층석탑",
+        "경천사지 10층 석탑"
+      ],
+      "mention_count": 2,
+      "first_seen_week": "2026-12-27",
+      "last_seen_week": "2026-12-27",
+      "source_question_urls": [
+        "https://www.genrank.com/questions/korea-museum-recommendation"
+      ]
+    },
+    {
+      "canonical": "반가사유상",
+      "normalized_key": "반가사유상",
+      "category": "artifact",
+      "aliases": [
+        "반가사유상",
+        "금동미륵보살반가사유상 (국보 제83호)"
+      ],
+      "mention_count": 2,
+      "first_seen_week": "2026-12-27",
+      "last_seen_week": "2026-12-27",
+      "source_question_urls": [
+        "https://www.genrank.com/questions/korea-museum-recommendation"
+      ]
+    },
+    {
+      "canonical": "국립중앙박물관",
+      "normalized_key": "국립중앙박물관",
+      "category": "museum",
+      "aliases": [
+        "국립중앙박물관"
+      ],
+      "mention_count": 1,
+      "first_seen_week": "2026-12-27",
+      "last_seen_week": "2026-12-27",
+      "source_question_urls": [
+        "https://www.genrank.com/questions/korea-museum-recommendation"
+      ]
+    },
+    {
+      "canonical": "백자 달항아리",
+      "normalized_key": "백자달항아리",
+      "category": "artifact",
+      "aliases": [
+        "백자 달항아리"
+      ],
+      "mention_count": 1,
+      "first_seen_week": "2026-12-27",
+      "last_seen_week": "2026-12-27",
+      "source_question_urls": [
+        "https://www.genrank.com/questions/korea-museum-recommendation"
+      ]
+    },
+    {
+      "canonical": "신라 금관",
+      "normalized_key": "신라금관",
+      "category": "artifact",
+      "aliases": [
+        "신라 금관",
+        "황남대총 북분 금관"
+      ],
+      "mention_count": 1,
+      "first_seen_week": "2026-12-27",
+      "last_seen_week": "2026-12-27",
+      "source_question_urls": [
+        "https://www.genrank.com/questions/korea-museum-recommendation"
+      ]
+    },
+    {
+      "canonical": "청자 상감운학문 매병",
+      "normalized_key": "청자상감운학문매병",
+      "category": "artifact",
+      "aliases": [
+        "청자 상감운학문 매병"
+      ],
+      "mention_count": 1,
+      "first_seen_week": "2026-12-27",
+      "last_seen_week": "2026-12-27",
+      "source_question_urls": [
+        "https://www.genrank.com/questions/korea-museum-recommendation"
+      ]
+    }
+  ]
+}

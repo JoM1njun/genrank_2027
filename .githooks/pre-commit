@@ -1,0 +1,41 @@
+#!/usr/bin/env sh
+# Local pre-commit guard for genrank_2027 ("하나만 보고 나오기")
+# Policy: NO AUTO COMMIT / NO AUTO PUSH
+
+set -eu
+
+# 1. Block automated or accidental commits unless explicitly authorized by the user
+if [ "${ALLOW_MANUAL_COMMIT:-0}" != "1" ]; then
+  echo ""
+  echo "[BLOCKED] NO AUTO COMMIT 정책에 따라 자동/일반 git commit이 차단되었습니다."
+  echo "사용자가 직접 검토 후 수동 커밋할 때만 아래처럼 실행하세요:"
+  echo "  PowerShell: \$env:ALLOW_MANUAL_COMMIT='1'; git commit -m \"메시지\"; Remove-Item Env:ALLOW_MANUAL_COMMIT"
+  echo "  Git Bash:   ALLOW_MANUAL_COMMIT=1 git commit -m \"메시지\""
+  echo ""
+  exit 1
+fi
+
+# 2. Always block sensitive files even during manual commits
+STAGED_FILES="$(git diff --cached --name-only --diff-filter=ACMR)"
+
+if [ -n "$STAGED_FILES" ]; then
+  for file in $STAGED_FILES; do
+    case "$file" in
+      .env|.env.local|.env.*.local|data/snapshots/*.local.json|docs/spec-one-artifact.local.md)
+        echo "[SECURITY BLOCK] 민감 파일이 스테이징되어 있습니다: $file"
+        echo "git reset HEAD \"$file\" 로 스테이징 해제 후 다시 시도하세요."
+        exit 1
+        ;;
+    esac
+  done
+
+  # 3. Scan staged diff additions for plaintext API keys or forbidden NEXT_PUBLIC key exposure
+  ADDED_LINES="$(git diff --cached --unified=0 --diff-filter=ACMR | grep -E '^\+[^+]' || true)"
+  if echo "$ADDED_LINES" | grep -Eq 'grk_[A-Za-z0-9]{20,}|NEXT_PUBLIC_[A-Z0-9_]*(KEY|SECRET|TOKEN)'; then
+    echo "[SECURITY BLOCK] 스테이징된 변경사항에서 평문 API 키 또는 NEXT_PUBLIC 키 노출 패턴이 감지되었습니다."
+    echo "키 값은 .env.local에만 보관하고 서버 전용 코드에서만 읽어야 합니다."
+    exit 1
+  fi
+fi
+
+exit 0
