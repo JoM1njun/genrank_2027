@@ -11,6 +11,7 @@ import { useEffect, useState } from "react";
 import { motion } from "motion/react";
 import type { ArtifactRevealPayload } from "@/lib/server/snapshot-store";
 import { ApiErrorNotice, SlowLoadingNotice } from "./StatusFeedback";
+import { LocalCollectionSummary } from "./LocalCollectionSummary";
 
 export interface LocalReflectionNote {
   artifact_id: string;
@@ -53,6 +54,10 @@ interface StepRevealStoryProps {
   errorMessage: string | null;
   formattedDuration: string;
   includedScreenOff: boolean;
+  weekStart: string;
+  totalEligibleCount: number;
+  nextRefreshDate: string;
+  daysUntilNextRefresh: number;
   onRetryReveal: () => void;
   onOpenShareSheet: () => void;
   onDrawNext: () => void;
@@ -66,6 +71,10 @@ export function StepRevealStory({
   errorMessage,
   formattedDuration,
   includedScreenOff,
+  weekStart,
+  totalEligibleCount,
+  nextRefreshDate,
+  daysUntilNextRefresh,
   onRetryReveal,
   onOpenShareSheet,
   onDrawNext,
@@ -250,6 +259,15 @@ export function StepRevealStory({
             다른 한 점 찾아보기
           </button>
         </div>
+
+        <LocalCollectionSummary
+          weekStart={weekStart}
+          totalEligibleCount={totalEligibleCount}
+          nextRefreshDate={nextRefreshDate}
+          daysUntilNextRefresh={daysUntilNextRefresh}
+          refreshKey={savedNotes.length}
+          hideNotesToggle
+        />
 
         {savedNotes.length > 0 ? (
           <section className="saved-notes-section" aria-label="이 기기에 모인 한 줄 기록">

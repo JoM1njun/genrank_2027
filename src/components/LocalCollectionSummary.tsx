@@ -48,6 +48,8 @@ interface LocalCollectionSummaryProps {
   totalEligibleCount: number;
   nextRefreshDate: string;
   daysUntilNextRefresh: number;
+  refreshKey?: number;
+  hideNotesToggle?: boolean;
 }
 
 /**
@@ -59,6 +61,8 @@ export function LocalCollectionSummary({
   totalEligibleCount,
   nextRefreshDate,
   daysUntilNextRefresh,
+  refreshKey = 0,
+  hideNotesToggle = false,
 }: LocalCollectionSummaryProps) {
   const [totalSeenCount, setTotalSeenCount] = useState(0);
   const [thisWeekCount, setThisWeekCount] = useState(0);
@@ -89,7 +93,7 @@ export function LocalCollectionSummary({
     } catch {
       // ignore storage errors
     }
-  }, [weekStart]);
+  }, [weekStart, refreshKey]);
 
   const progressPercent =
     totalEligibleCount > 0
@@ -137,7 +141,7 @@ export function LocalCollectionSummary({
         변동을 반영합니다. 감상 기록은 이 기기에만 저장됩니다.
       </p>
 
-      {notes.length > 0 ? (
+      {!hideNotesToggle && notes.length > 0 ? (
         <div className="collection-notes-wrap">
           <button
             type="button"

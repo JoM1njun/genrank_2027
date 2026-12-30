@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { AnalysisSamplePreview } from "@/components/AnalysisSamplePreview";
 import { AttributionFooter } from "@/components/AttributionFooter";
 import { DataEvidenceBadge } from "@/components/DataEvidenceBadge";
 import { ThemeToggle } from "@/components/ThemeToggle";
@@ -93,22 +94,42 @@ export default async function WeeklyGapsPage({ params }: PageProps) {
                   </Link>
                 </div>
                 <DataEvidenceBadge meta={museum.genrank_meta} />
-                <p className="gap-stat-main">
-                  AI 언급 유물{" "}
-                  <strong className="num-tabular">{museum.cross_analysis.ai_mentioned_total}종</strong>{" "}
-                  중 열린 전시실 비율{" "}
-                  <strong className="num-tabular">
-                    {museum.cross_analysis.ai_mentioned_in_open_rate_percent}%
-                  </strong>
-                  {" · "}AI 미언급 열린 후보{" "}
-                  <strong className="num-tabular">
-                    {museum.cross_analysis.unmentioned_open_verified_count}점
-                  </strong>
-                  {" · "}닫힌 전시실 안내 누락률{" "}
-                  <strong className="num-tabular">
-                    {museum.cross_analysis.closed_gallery_omission_rate_percent}%
-                  </strong>
-                </p>
+                <dl className="evidence-grid">
+                  <div className="evidence-metric">
+                    <dt className="evidence-metric-label">AI 언급 유물 중 열린 전시실 비율</dt>
+                    <dd className="evidence-metric-value num-tabular">
+                      {museum.cross_analysis.ai_mentioned_in_open_rate_percent}% (
+                      {museum.cross_analysis.ai_mentioned_in_open_galleries}/
+                      {museum.cross_analysis.ai_mentioned_total}종)
+                    </dd>
+                    <dd className="evidence-metric-note num-tabular">
+                      1차 열린 도자실 {museum.cross_analysis.ai_mentioned_in_target_open_galleries}종(
+                      {museum.cross_analysis.ai_mentioned_in_target_rate_percent}%) · 대표 구역 편중{" "}
+                      {museum.cross_analysis.ai_mentioned_outside_target_rate_percent}%
+                    </dd>
+                  </div>
+                  <div className="evidence-metric">
+                    <dt className="evidence-metric-label">AI가 한 번도 말하지 않은 열린 유물</dt>
+                    <dd className="evidence-metric-value num-tabular">
+                      {museum.cross_analysis.unmentioned_open_verified_count}점 (
+                      {museum.cross_analysis.unmentioned_share_percent}%)
+                    </dd>
+                    <dd className="evidence-metric-note">
+                      14일 현장 확인을 통과한 미언급 열린 전시실 후보
+                    </dd>
+                  </div>
+                  <div className="evidence-metric">
+                    <dt className="evidence-metric-label">닫힌 전시실 제외 · 안내 누락률</dt>
+                    <dd className="evidence-metric-value num-tabular">
+                      {museum.cross_analysis.closed_galleries_active_count}곳 ·{" "}
+                      {museum.cross_analysis.closed_gallery_omission_rate_percent}%
+                    </dd>
+                    <dd className="evidence-metric-note num-tabular">
+                      AI 답변 {museum.cross_analysis.total_ai_answers_checked}편 중 휴실 안내{" "}
+                      {museum.cross_analysis.answers_mentioning_closed_count}편
+                    </dd>
+                  </div>
+                </dl>
                 <p className="gap-metric-credit">
                   <span className="num-tabular">{museum.metric_attribution.measuredWeekLabel}</span>
                   <span aria-hidden="true">{GENRANK_ATTRIBUTION.separator}</span>
@@ -129,6 +150,11 @@ export default async function WeeklyGapsPage({ params }: PageProps) {
                   )}
                 </p>
               </div>
+
+              <AnalysisSamplePreview
+                sample={museum.featured_analysis_sample}
+                weekStart={data.week_start}
+              />
 
               <div className="gap-columns">
                 <section className="gap-section">

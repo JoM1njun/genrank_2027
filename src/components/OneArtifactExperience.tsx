@@ -509,6 +509,22 @@ export function OneArtifactExperience({
                 errorMessage={revealError}
                 formattedDuration={displayDuration}
                 includedScreenOff={displayScreenOff}
+                weekStart={activeWeekStart}
+                totalEligibleCount={
+                  drawData?.evidence.ai_unmentioned_candidates_count ??
+                  shortageData?.evidence.ai_unmentioned_candidates_count ??
+                  22
+                }
+                nextRefreshDate={
+                  drawData?.evidence.genrank_meta.next_refresh_date ??
+                  shortageData?.evidence.genrank_meta.next_refresh_date ??
+                  activeWeekStart
+                }
+                daysUntilNextRefresh={
+                  drawData?.evidence.genrank_meta.days_until_next_refresh ??
+                  shortageData?.evidence.genrank_meta.days_until_next_refresh ??
+                  7
+                }
                 onRetryReveal={() => {
                   if (drawData) void fetchReveal(drawData.artifact_id);
                 }}
