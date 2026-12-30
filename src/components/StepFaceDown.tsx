@@ -2,10 +2,9 @@
 
 /**
  * ② 엎어 두기 화면
- * - 다크 전시실 배경 + 최소 안내("화면을 아래로", "충분히 봤다 싶을 때 뒤집으세요")
- * - 진동/알림음 절대 미사용
- * - 진열장/난간 거치 금지 관람 예절 안내
- * - 데스크톱·심사위원 체험용 스페이스바 및 버튼 폴백 제공
+ * - 예외 규칙: 전시실 관람 예절을 위해 라이트 모드에서도 항상 저휘도 다크 톤(#08090B) 고정
+ * - 최소 안내 문구("화면을 아래로", "충분히 봤다 싶을 때 뒤집으세요"), 진동·알림음 미사용
+ * - PC·심사위원 체험용 스페이스바 및 버튼 폴백 제공
  */
 
 import { motion } from "motion/react";
@@ -23,7 +22,6 @@ interface StepFaceDownProps {
   accumulatedMs: number;
   formattedDuration: string;
   onToggleManual: () => void;
-  onBackToSilhouette: () => void;
 }
 
 export function StepFaceDown({
@@ -34,7 +32,6 @@ export function StepFaceDown({
   accumulatedMs,
   formattedDuration,
   onToggleManual,
-  onBackToSilhouette,
 }: StepFaceDownProps) {
   const isFaceDown = phase === "face_down";
   const isPending = phase === "pending_2s";
@@ -53,19 +50,14 @@ export function StepFaceDown({
 
   return (
     <motion.section
+      key="step-facedown"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
-      transition={{ duration: 0.3, ease: "easeOut" }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.25, ease: "easeOut" }}
       className={isFaceDown ? "screen-content facedown-active" : "screen-content"}
       aria-labelledby="step-facedown-heading"
     >
-      <div className="top-bar">
-        <span className="step-label">엎어 두기</span>
-        <button type="button" className="subtle-link" onClick={onBackToSilhouette}>
-          그림자 다시 보기
-        </button>
-      </div>
-
       <div className="facedown-stage">
         <svg
           width="88"
@@ -80,7 +72,7 @@ export function StepFaceDown({
             y="8"
             width="68"
             height="116"
-            rx="12"
+            rx="14"
             stroke="currentColor"
             strokeWidth="1.5"
             opacity={isFaceDown ? 0.35 : 0.72}
@@ -108,13 +100,17 @@ export function StepFaceDown({
           <h1 id="step-facedown-heading" className="headline-center">
             {isFaceDown ? "바라보는 중입니다" : "화면을 아래로"}
           </h1>
-          <p className="caption-sub-center">
-            충분히 봤다 싶을 때 뒤집으세요
-          </p>
+          <p className="caption-sub-center">충분히 봤다 싶을 때 뒤집으세요</p>
         </div>
 
         {isPending ? (
-          <div className="confirm-track" role="progressbar" aria-valuenow={progressPercent} aria-valuemin={0} aria-valuemax={100}>
+          <div
+            className="confirm-track"
+            role="progressbar"
+            aria-valuenow={progressPercent}
+            aria-valuemin={0}
+            aria-valuemax={100}
+          >
             <div className="confirm-fill" style={{ width: `${progressPercent}%` }} />
           </div>
         ) : null}
@@ -124,7 +120,7 @@ export function StepFaceDown({
         </p>
 
         {accumulatedMs > 0 && !isFaceDown ? (
-          <p className="resume-note">
+          <p className="resume-note num-tabular">
             지금까지 {formattedDuration} 바라보셨습니다. 다시 엎으면 이어서 셉니다.
           </p>
         ) : null}
@@ -132,7 +128,8 @@ export function StepFaceDown({
 
       <div className="facedown-footer-actions">
         <p className="etiquette-note">
-          진열장이나 난간에 휴대폰을 올리지 말고 손에 엎어 들거나 의자에 두세요. 알림음과 진동은 울리지 않습니다.
+          진열장이나 난간에 휴대폰을 올리지 말고 손에 엎어 들거나 의자에 두세요. 알림음과 진동은
+          울리지 않습니다.
         </p>
 
         <div className="action-stack">

@@ -2,13 +2,13 @@
 
 /**
  * ① 오늘의 한 점 화면
- * - 유물 실루엣(그림자)만 표시 (이름·설명·원본 사진 절대 비공개)
- * - 단계적 힌트 공개 (시대 -> 위치)
- * - '찾았어요', '없어요', '지금 여기서 1분 해 보기'
+ * - Compact(<768px): 단일 컬럼 세로 스택 (탭/제목 -> 그림자 -> 액션/힌트)
+ * - Compact Height(<=740px, iPhone SE 등): clamp() 기반 밀도 축소로 모든 CTA가 끼지 않게 배치
+ * - Regular(>=768px, 태블릿·데스크톱): 2단(좌: 그림자·위치 정보, 우: 탭·제목·액션·힌트) 적응형 그리드
+ * - 유물명·공식 설명·원본 사진은 절대 노출하지 않는다.
  */
 
 import { motion } from "motion/react";
-import Link from "next/link";
 import type { DrawSuccessPayload } from "@/lib/server/snapshot-store";
 
 export type RoomFilterValue = "all" | "청자실" | "분청사기·백자실";
@@ -17,12 +17,11 @@ interface StepOneArtifactProps {
   artifact: DrawSuccessPayload;
   selectedRoom: RoomFilterValue;
   hintLevel: 0 | 1 | 2;
-  missingSubmitting: boolean;
   noticeMessage: string | null;
   onChangeRoom: (room: RoomFilterValue) => void;
-  onAdvanceHint: () => void;
+  onOpenHintDialog: () => void;
   onFound: () => void;
-  onMissing: () => void;
+  onOpenMissingDialog: () => void;
   onOpenOneMinuteTrial: () => void;
 }
 
@@ -36,61 +35,56 @@ export function StepOneArtifact({
   artifact,
   selectedRoom,
   hintLevel,
-  missingSubmitting,
   noticeMessage,
   onChangeRoom,
-  onAdvanceHint,
+  onOpenHintDialog,
   onFound,
-  onMissing,
+  onOpenMissingDialog,
   onOpenOneMinuteTrial,
 }: StepOneArtifactProps) {
   return (
     <motion.section
       key={artifact.artifact_id}
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      transition={{ duration: 0.28, ease: "easeOut" }}
-      className="screen-content"
+      initial={{ opacity: 0, y: 4 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.22, ease: "easeOut" }}
+      className="screen-content discover-grid"
       aria-labelledby="step-one-heading"
     >
-      <div className="top-bar">
-        <span className="step-label">오늘의 한 점</span>
-        <Link href={`/gap/nmk/${artifact.week_start}`} className="subtle-link">
-          이번 주 빈틈
-        </Link>
+      <div className="discover-header">
+        <nav className="room-tabs" aria-label="열린 전시실 선택">
+          {ROOM_OPTIONS.map((opt) => {
+            const isActive = selectedRoom === opt.value;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                className={isActive ? "room-tab room-tab-active" : "room-tab"}
+                aria-pressed={isActive}
+                onClick={() => onChangeRoom(opt.value)}
+              >
+                {opt.label}
+              </button>
+            );
+          })}
+        </nav>
+
+        <header className="headline-block">
+          <h1 id="step-one-heading" className="headline">
+            AI가 말하지 않은
+            <br />
+            한 점입니다
+          </h1>
+        </header>
       </div>
 
-      <nav className="room-tabs" aria-label="열린 전시실 선택">
-        {ROOM_OPTIONS.map((opt) => {
-          const isActive = selectedRoom === opt.value;
-          return (
-            <button
-              key={opt.value}
-              type="button"
-              className={isActive ? "room-tab room-tab-active" : "room-tab"}
-              aria-pressed={isActive}
-              onClick={() => onChangeRoom(opt.value)}
-            >
-              {opt.label}
-            </button>
-          );
-        })}
-      </nav>
-
-      <header className="headline-block">
-        <h1 id="step-one-heading" className="headline">
-          AI가 말하지 않은
-          <br />
-          한 점입니다
-        </h1>
-      </header>
-
-      <div className="silhouette-stage">
+      <div className="silhouette-stage discover-stage">
         <img
           src={artifact.silhouette_url}
           alt="오늘 찾아볼 유물의 실루엣"
-          width={240}
-          height={240}
+          width={184}
+          height={184}
           className="silhouette-img"
         />
         <div className="stage-caption">
@@ -99,56 +93,36 @@ export function StepOneArtifact({
         </div>
       </div>
 
-      <div className="hint-area" aria-live="polite">
-        {hintLevel >= 1 ? (
-          <p className="hint-line">
-            <span className="hint-key">시대</span>
-            <span>{artifact.hints.era}</span>
-          </p>
-        ) : null}
-        {hintLevel >= 2 && artifact.hints.location ? (
-          <p className="hint-line">
-            <span className="hint-key">위치</span>
-            <span>{artifact.hints.location}</span>
+      <div className="discover-actions">
+        {noticeMessage ? (
+          <p className="inline-notice" role="status" aria-live="polite">
+            {noticeMessage}
           </p>
         ) : null}
 
-        {hintLevel < 2 ? (
+        <div className="action-stack">
+          <button type="button" className="btn-primary" onClick={onFound}>
+            찾았어요
+          </button>
           <button
             type="button"
-            className="text-btn"
-            onClick={onAdvanceHint}
+            className="btn-secondary"
+            onClick={onOpenOneMinuteTrial}
           >
-            {hintLevel === 0 ? "막히면 힌트 보기 (시대)" : "위치 힌트 한 단계 더 보기"}
+            지금 여기서 1분 해 보기
           </button>
-        ) : null}
-      </div>
+        </div>
 
-      {noticeMessage ? (
-        <p className="inline-notice" role="status" aria-live="polite">
-          {noticeMessage}
-        </p>
-      ) : null}
-
-      <div className="action-stack">
-        <button type="button" className="btn-primary" onClick={onFound}>
-          찾았어요
-        </button>
-        <button
-          type="button"
-          className="btn-secondary"
-          onClick={onOpenOneMinuteTrial}
-        >
-          지금 여기서 1분 해 보기
-        </button>
-        <div className="quiet-row">
+        <div className="discovery-utility-row">
+          <button type="button" className="text-btn" onClick={onOpenHintDialog}>
+            {hintLevel === 0 ? "힌트 보기 (시대 · 위치)" : `힌트 다시 보기 (${hintLevel}단계)`}
+          </button>
           <button
             type="button"
             className="text-btn text-btn-muted"
-            disabled={missingSubmitting}
-            onClick={onMissing}
+            onClick={onOpenMissingDialog}
           >
-            {missingSubmitting ? "다른 한 점을 고르는 중..." : "전시실에 없어요 · 다른 유물 받기"}
+            전시실에 없어요
           </button>
         </div>
       </div>

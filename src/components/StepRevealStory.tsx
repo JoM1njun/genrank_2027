@@ -2,10 +2,8 @@
 
 /**
  * ③ 열리는 이야기 화면
- * - 누적 감상 시간 (화면 꺼짐 구간 포함 시 '약' 표기)
- * - 박물관 공식 유물 정보(이름·시대·크기·재질·공식 설명·원문 링크)
- * - 로컬 한 줄 감상 저장 (localStorage)
- * - 그림자 초대 링크 복사 ('다음 사람에게 건네기')
+ * - Compact(<768px): 단일 컬럼 세로 흐름
+ * - Regular(>=768px, 태블릿·데스크톱): 2단(좌: 감상 시간·공식 소장품 정보, 우: 한 줄 기록·공유/다음 액션)
  */
 
 import { useEffect, useState } from "react";
@@ -55,7 +53,7 @@ interface StepRevealStoryProps {
   formattedDuration: string;
   includedScreenOff: boolean;
   onRetryReveal: () => void;
-  onResumeFaceDown: () => void;
+  onOpenShareSheet: () => void;
   onDrawNext: () => void;
 }
 
@@ -68,13 +66,12 @@ export function StepRevealStory({
   formattedDuration,
   includedScreenOff,
   onRetryReveal,
-  onResumeFaceDown,
+  onOpenShareSheet,
   onDrawNext,
 }: StepRevealStoryProps) {
   const [noteInput, setNoteInput] = useState("");
   const [savedNotes, setSavedNotes] = useState<LocalReflectionNote[]>([]);
   const [noteSavedToast, setNoteSavedToast] = useState<string | null>(null);
-  const [shareFeedback, setShareFeedback] = useState<string | null>(null);
 
   useEffect(() => {
     const notes = loadSavedNotes();
@@ -82,7 +79,6 @@ export function StepRevealStory({
     const current = notes.find((n) => n.artifact_id === artifactId);
     setNoteInput(current?.note ?? "");
     setNoteSavedToast(null);
-    setShareFeedback(null);
   }, [artifactId]);
 
   const handleSaveNote = (e: React.FormEvent) => {
@@ -100,35 +96,9 @@ export function StepRevealStory({
     setNoteSavedToast("이 기기에 한 줄 기록을 저장했습니다.");
   };
 
-  const handleCopyInviteLink = async () => {
-    if (typeof window === "undefined") return;
-    const inviteUrl = `${window.location.origin}/?invite=${encodeURIComponent(artifactId)}`;
-    try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(inviteUrl);
-      } else {
-        const temp = document.createElement("textarea");
-        temp.value = inviteUrl;
-        temp.setAttribute("readonly", "");
-        temp.style.position = "fixed";
-        temp.style.opacity = "0";
-        document.body.appendChild(temp);
-        temp.select();
-        document.execCommand("copy");
-        document.body.removeChild(temp);
-      }
-      setShareFeedback("그림자 초대 링크를 복사했습니다. 친구에게는 유물 이름 없이 그림자만 열립니다.");
-    } catch {
-      setShareFeedback(`복사에 실패했습니다. 아래 주소를 직접 복사해 주세요: ${inviteUrl}`);
-    }
-  };
-
   if (loading) {
     return (
       <section className="screen-content">
-        <div className="top-bar">
-          <span className="step-label">열리는 이야기</span>
-        </div>
         <SlowLoadingNotice label="소장품 이야기를 열고 있습니다" isSlow={isSlow} />
       </section>
     );
@@ -137,9 +107,6 @@ export function StepRevealStory({
   if (errorMessage || !revealData) {
     return (
       <section className="screen-content">
-        <div className="top-bar">
-          <span className="step-label">열리는 이야기</span>
-        </div>
         <ApiErrorNotice
           message={errorMessage ?? "소장품 정보를 불러오지 못했습니다."}
           onRetry={onRetryReveal}
@@ -158,133 +125,141 @@ export function StepRevealStory({
 
   return (
     <motion.section
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      transition={{ duration: 0.32, ease: "easeOut" }}
-      className="screen-content"
+      key={`reveal-${revealData.artifact_id}`}
+      initial={{ opacity: 0, y: 6 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.26, ease: "easeOut" }}
+      className="screen-content reveal-grid"
       aria-labelledby="step-reveal-heading"
     >
-      <div className="top-bar">
-        <span className="step-label">열리는 이야기</span>
-        <button type="button" className="subtle-link" onClick={onResumeFaceDown}>
-          다시 엎어 이어서 보기
-        </button>
+      <div className="reveal-primary-col">
+        <header className="headline-block">
+          <motion.h1
+            id="step-reveal-heading"
+            className="headline num-tabular"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: 0.28, ease: "easeOut" }}
+          >
+            {formattedDuration}
+            <br />
+            바라보셨어요
+          </motion.h1>
+          {includedScreenOff ? (
+            <p className="caption-sub">
+              화면이 꺼진 구간이 포함되어 다시 연 시각까지 이어 계산했습니다.
+            </p>
+          ) : null}
+        </header>
+
+        <article className="artifact-reveal-block">
+          <div className="reveal-header-row">
+            {revealData.image_url && revealData.free_use_verified ? (
+              <div className="reveal-thumb-frame">
+                <img
+                  src={revealData.image_url}
+                  alt={revealData.title}
+                  width={68}
+                  height={68}
+                  className="reveal-thumb"
+                />
+              </div>
+            ) : revealData.silhouette_url ? (
+              <div className="reveal-thumb-frame">
+                <img
+                  src={revealData.silhouette_url}
+                  alt={`${revealData.title} 실루엣`}
+                  width={68}
+                  height={68}
+                  className="reveal-thumb reveal-thumb-silhouette"
+                />
+              </div>
+            ) : null}
+
+            <div className="reveal-meta">
+              <h2 className="artifact-title">{revealData.title}</h2>
+              <p className="artifact-submeta">{metaLine || revealData.era}</p>
+              <p className="artifact-room">
+                {revealData.museum_name} · {revealData.room_label}
+              </p>
+            </div>
+          </div>
+
+          <div className="reveal-description">
+            {revealData.description_available ? (
+              <p>{revealData.description}</p>
+            ) : (
+              <p className="description-notice">{revealData.description_notice}</p>
+            )}
+            {revealData.image_license_note ? (
+              <p className="license-note">{revealData.image_license_note}</p>
+            ) : null}
+            <a
+              href={revealData.official_page_url}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="official-link"
+            >
+              박물관 소장품 원문 페이지 보기
+            </a>
+          </div>
+        </article>
       </div>
 
-      <header className="headline-block">
-        <h1 id="step-reveal-heading" className="headline">
-          {formattedDuration}
-          <br />
-          바라보셨어요
-        </h1>
-        {includedScreenOff ? (
-          <p className="caption-sub">
-            화면이 꺼진 구간이 포함되어 다시 연 시각까지 이어 계산했습니다.
-          </p>
-        ) : null}
-      </header>
-
-      <article className="artifact-reveal-block">
-        <div className="reveal-header-row">
-          {revealData.image_url && revealData.free_use_verified ? (
-            <img
-              src={revealData.image_url}
-              alt={revealData.title}
-              width={88}
-              height={88}
-              className="reveal-thumb"
+      <div className="reveal-secondary-col">
+        <form className="reflection-form" onSubmit={handleSaveNote}>
+          <label htmlFor="reflection-input" className="reflection-label">
+            가장 오래 본 곳은 어디였나요?
+          </label>
+          <div className="reflection-row">
+            <input
+              id="reflection-input"
+              type="text"
+              maxLength={120}
+              value={noteInput}
+              onChange={(e) => setNoteInput(e.target.value)}
+              placeholder="한 줄로 남기기 (이 기기에만 저장)"
+              className="reflection-input"
             />
-          ) : revealData.silhouette_url ? (
-            <img
-              src={revealData.silhouette_url}
-              alt={`${revealData.title} 실루엣`}
-              width={88}
-              height={88}
-              className="reveal-thumb reveal-thumb-silhouette"
-            />
-          ) : null}
-
-          <div className="reveal-meta">
-            <h2 className="artifact-title">{revealData.title}</h2>
-            <p className="artifact-submeta">{metaLine || revealData.era}</p>
-            <p className="artifact-room">{revealData.museum_name} · {revealData.room_label}</p>
+            <button type="submit" className="btn-inline" disabled={!noteInput.trim()}>
+              저장
+            </button>
           </div>
-        </div>
-
-        <div className="reveal-description">
-          {revealData.description_available ? (
-            <p>{revealData.description}</p>
-          ) : (
-            <p className="description-notice">{revealData.description_notice}</p>
-          )}
-          {revealData.image_license_note ? (
-            <p className="license-note">{revealData.image_license_note}</p>
+          {noteSavedToast ? (
+            <p className="inline-notice" role="status" aria-live="polite">
+              {noteSavedToast}
+            </p>
           ) : null}
-          <a
-            href={revealData.official_page_url}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="official-link"
-          >
-            박물관 소장품 원문 페이지 보기
-          </a>
-        </div>
-      </article>
+        </form>
 
-      <form className="reflection-form" onSubmit={handleSaveNote}>
-        <label htmlFor="reflection-input" className="reflection-label">
-          가장 오래 본 곳은 어디였나요?
-        </label>
-        <div className="reflection-row">
-          <input
-            id="reflection-input"
-            type="text"
-            maxLength={120}
-            value={noteInput}
-            onChange={(e) => setNoteInput(e.target.value)}
-            placeholder="한 줄로 남기기 (이 기기에만 저장)"
-            className="reflection-input"
-          />
-          <button type="submit" className="btn-inline" disabled={!noteInput.trim()}>
-            저장
+        <div className="action-stack">
+          <button type="button" className="btn-primary" onClick={onOpenShareSheet}>
+            다음 사람에게 건네기
+          </button>
+          <button type="button" className="btn-secondary" onClick={onDrawNext}>
+            다른 한 점 찾아보기
           </button>
         </div>
-        {noteSavedToast ? (
-          <p className="inline-notice" role="status" aria-live="polite">
-            {noteSavedToast}
-          </p>
-        ) : null}
-      </form>
 
-      <div className="action-stack">
-        <button type="button" className="btn-primary" onClick={handleCopyInviteLink}>
-          다음 사람에게 건네기
-        </button>
-        {shareFeedback ? (
-          <p className="inline-notice" role="status" aria-live="polite">
-            {shareFeedback}
-          </p>
+        {savedNotes.length > 0 ? (
+          <section className="saved-notes-section" aria-label="이 기기에 모인 한 줄 기록">
+            <h3 className="saved-notes-heading num-tabular">
+              모이는 한 줄 기록 ({savedNotes.length})
+            </h3>
+            <ul className="saved-notes-list">
+              {savedNotes.slice(0, 5).map((item) => (
+                <li key={`${item.artifact_id}-${item.saved_at}`} className="saved-note-item">
+                  <p className="saved-note-text">{item.note}</p>
+                  <p className="saved-note-meta num-tabular">
+                    {item.title} · {item.duration_label} · {item.saved_at}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          </section>
         ) : null}
-        <button type="button" className="btn-secondary" onClick={onDrawNext}>
-          다른 한 점 찾아보기
-        </button>
       </div>
-
-      {savedNotes.length > 0 ? (
-        <section className="saved-notes-section" aria-label="이 기기에 모인 한 줄 기록">
-          <h3 className="saved-notes-heading">모이는 한 줄 기록 ({savedNotes.length})</h3>
-          <ul className="saved-notes-list">
-            {savedNotes.slice(0, 5).map((item) => (
-              <li key={`${item.artifact_id}-${item.saved_at}`} className="saved-note-item">
-                <p className="saved-note-text">{item.note}</p>
-                <p className="saved-note-meta">
-                  {item.title} · {item.duration_label} · {item.saved_at}
-                </p>
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
     </motion.section>
   );
 }

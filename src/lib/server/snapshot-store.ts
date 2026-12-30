@@ -225,6 +225,10 @@ export function loadFieldVerificationMap(cwd?: string): Map<string, FieldVerific
 }
 
 export function getNeedsCheckQueuePath(cwd?: string): string {
+  // Vercel Serverless 런타임은 프로젝트 디렉터리가 읽기 전용이므로 /tmp 사용
+  if (process.env.VERCEL === "1" && !cwd) {
+    return path.join("/tmp", "needs-check-queue.local.json");
+  }
   return path.join(getWorkspaceRoot(cwd), "data", "snapshots", "needs-check-queue.local.json");
 }
 

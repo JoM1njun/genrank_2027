@@ -1,10 +1,14 @@
 "use client";
 
 /**
- * 하나만 보고 나오기 — 모바일 3단계 통합 오케스트레이터
- * ① 오늘의 한 점 -> ② 엎어 두기 -> ③ 열리는 이야기
+ * 하나만 보고 나오기 — 모바일 3단계 통합 오케스트레이터 (DESIGN.md 준수)
+ * - Controls vs Content 분리: 상단 스티키 블러 헤더 + 하단 블러 출처 바
+ * - motion AnimatePresence로 3단계(오늘의 한 점 -> 엎어 두기 -> 열리는 이야기) 절제된 전환
+ * - Radix UI Dialog 4종(힌트 단계, '없어요' 확인, 1분 체험, 공유 시트) 통합 제어
  */
 
+import { AnimatePresence } from "motion/react";
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   formatGazingDuration,
@@ -20,7 +24,10 @@ import type {
   MissingReportResult,
 } from "@/lib/server/snapshot-store";
 import { AttributionFooter } from "./AttributionFooter";
+import { HintDialog } from "./HintDialog";
+import { MissingConfirmDialog } from "./MissingConfirmDialog";
 import { OneMinuteTrialDialog } from "./OneMinuteTrialDialog";
+import { ShareSheetDialog } from "./ShareSheetDialog";
 import {
   ApiErrorNotice,
   EmptyCandidateNotice,
@@ -29,6 +36,7 @@ import {
 import { StepFaceDown } from "./StepFaceDown";
 import { type RoomFilterValue, StepOneArtifact } from "./StepOneArtifact";
 import { StepRevealStory } from "./StepRevealStory";
+import { ThemeToggle } from "./ThemeToggle";
 
 type ExperienceStep = "discover" | "facedown" | "reveal";
 
@@ -93,7 +101,12 @@ export function OneArtifactExperience({
   const [revealSlow, setRevealSlow] = useState(false);
   const [revealError, setRevealError] = useState<string | null>(null);
 
+  // Radix UI Dialog / Sheet 상태
+  const [hintOpen, setHintOpen] = useState(false);
+  const [missingOpen, setMissingOpen] = useState(false);
   const [trialOpen, setTrialOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
+
   const [overrideDuration, setOverrideDuration] = useState<{
     totalMs: number;
     includedScreenOff: boolean;
@@ -214,13 +227,20 @@ export function OneArtifactExperience({
     void fetchDraw({ room, relax: "none" });
   };
 
+  const handleOpenHintDialog = () => {
+    if (hintLevel === 0) {
+      setHintLevel(1);
+    }
+    setHintOpen(true);
+  };
+
   const handleFound = async () => {
     await timer.requestSensorPermission();
     timer.prepareResume();
     setStep("facedown");
   };
 
-  const handleMissing = async () => {
+  const handleConfirmMissing = async () => {
     if (!drawData || missingSubmitting) return;
     setMissingSubmitting(true);
     setDrawError(null);
@@ -240,6 +260,8 @@ export function OneArtifactExperience({
       );
       const json = (await res.json()) as MissingReportResult | { ok: false; message?: string };
 
+      setMissingOpen(false);
+
       if (!res.ok || !json.ok) {
         setDrawError(
           "message" in json && typeof json.message === "string"
@@ -256,6 +278,7 @@ export function OneArtifactExperience({
         setShortageData(json.replacement_shortage);
       }
     } catch {
+      setMissingOpen(false);
       setDrawError("신고 처리 중 연결 오류가 발생했습니다. 다시 시도해 주세요.");
     } finally {
       setMissingSubmitting(false);
@@ -314,8 +337,46 @@ export function OneArtifactExperience({
     ? overrideDuration.includedScreenOff
     : timer.includedScreenOff;
 
+  const headerTitle =
+    step === "discover"
+      ? "오늘의 한 점"
+      : step === "facedown"
+        ? "엎어 두기"
+        : "열리는 이야기";
+
   return (
-    <main className={step === "facedown" ? "shell shell-facedown" : "shell"}>
+    <main
+      className={step === "facedown" ? "shell shell-facedown" : "shell"}
+      data-theme={step === "facedown" ? "dark" : undefined}
+    >
+      <header className="floating-header">
+        <span className="step-label">{headerTitle}</span>
+        <div className="top-bar-actions">
+          {step === "discover" ? (
+            <Link href={`/gap/nmk/${activeWeekStart}`} className="subtle-link">
+              이번 주 빈틈
+            </Link>
+          ) : step === "facedown" ? (
+            <button
+              type="button"
+              className="subtle-link"
+              onClick={() => setStep("discover")}
+            >
+              그림자 다시 보기
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="subtle-link"
+              onClick={() => void handleResumeFaceDown()}
+            >
+              다시 엎어 이어서 보기
+            </button>
+          )}
+          {step !== "facedown" ? <ThemeToggle /> : null}
+        </div>
+      </header>
+
       <div className="shell-body">
         {drawLoading ? (
           <SlowLoadingNotice isSlow={drawSlow} />
@@ -332,58 +393,65 @@ export function OneArtifactExperience({
                 : undefined
             }
           />
-        ) : step === "discover" ? (
-          drawData ? (
-            <StepOneArtifact
-              artifact={drawData}
-              selectedRoom={selectedRoom}
-              hintLevel={hintLevel}
-              missingSubmitting={missingSubmitting}
-              noticeMessage={noticeMessage}
-              onChangeRoom={handleChangeRoom}
-              onAdvanceHint={() => setHintLevel((prev) => (prev < 2 ? ((prev + 1) as 1 | 2) : 2))}
-              onFound={() => void handleFound()}
-              onMissing={() => void handleMissing()}
-              onOpenOneMinuteTrial={() => setTrialOpen(true)}
-            />
-          ) : shortageData ? (
-            <EmptyCandidateNotice
-              message={shortageData.message}
-              relaxationOptions={shortageData.relaxation_options}
-              onSelectRelaxation={handleSelectRelaxation}
-            />
-          ) : (
-            <ApiErrorNotice
-              message="전시실 후보를 찾을 수 없습니다."
-              onRetry={() => void fetchDraw()}
-            />
-          )
-        ) : step === "facedown" ? (
-          <StepFaceDown
-            phase={timer.phase}
-            permission={timer.permission}
-            sensorAvailable={timer.sensorAvailable}
-            confirmProgressMs={timer.confirmProgressMs}
-            accumulatedMs={timer.accumulatedMs}
-            formattedDuration={timer.formattedDuration}
-            onToggleManual={timer.toggleManualFaceDown}
-            onBackToSilhouette={() => setStep("discover")}
-          />
         ) : (
-          <StepRevealStory
-            artifactId={drawData?.artifact_id ?? ""}
-            revealData={revealData}
-            loading={revealLoading}
-            isSlow={revealSlow}
-            errorMessage={revealError}
-            formattedDuration={displayDuration}
-            includedScreenOff={displayScreenOff}
-            onRetryReveal={() => {
-              if (drawData) void fetchReveal(drawData.artifact_id);
-            }}
-            onResumeFaceDown={() => void handleResumeFaceDown()}
-            onDrawNext={handleDrawNext}
-          />
+          <AnimatePresence mode="wait">
+            {step === "discover" ? (
+              drawData ? (
+                <StepOneArtifact
+                  key={`discover-${drawData.artifact_id}`}
+                  artifact={drawData}
+                  selectedRoom={selectedRoom}
+                  hintLevel={hintLevel}
+                  noticeMessage={noticeMessage}
+                  onChangeRoom={handleChangeRoom}
+                  onOpenHintDialog={handleOpenHintDialog}
+                  onFound={() => void handleFound()}
+                  onOpenMissingDialog={() => setMissingOpen(true)}
+                  onOpenOneMinuteTrial={() => setTrialOpen(true)}
+                />
+              ) : shortageData ? (
+                <EmptyCandidateNotice
+                  key="shortage"
+                  message={shortageData.message}
+                  relaxationOptions={shortageData.relaxation_options}
+                  onSelectRelaxation={handleSelectRelaxation}
+                />
+              ) : (
+                <ApiErrorNotice
+                  key="empty-error"
+                  message="전시실 후보를 찾을 수 없습니다."
+                  onRetry={() => void fetchDraw()}
+                />
+              )
+            ) : step === "facedown" ? (
+              <StepFaceDown
+                key="facedown"
+                phase={timer.phase}
+                permission={timer.permission}
+                sensorAvailable={timer.sensorAvailable}
+                confirmProgressMs={timer.confirmProgressMs}
+                accumulatedMs={timer.accumulatedMs}
+                formattedDuration={timer.formattedDuration}
+                onToggleManual={timer.toggleManualFaceDown}
+              />
+            ) : (
+              <StepRevealStory
+                key={`reveal-${drawData?.artifact_id ?? "none"}`}
+                artifactId={drawData?.artifact_id ?? ""}
+                revealData={revealData}
+                loading={revealLoading}
+                isSlow={revealSlow}
+                errorMessage={revealError}
+                formattedDuration={displayDuration}
+                includedScreenOff={displayScreenOff}
+                onRetryReveal={() => {
+                  if (drawData) void fetchReveal(drawData.artifact_id);
+                }}
+                onOpenShareSheet={() => setShareOpen(true)}
+                onDrawNext={handleDrawNext}
+              />
+            )}
+          </AnimatePresence>
         )}
       </div>
 
@@ -391,6 +459,33 @@ export function OneArtifactExperience({
         weekStart={activeWeekStart}
         sourceQuestionUrl={activeSourceUrl}
       />
+
+      {drawData ? (
+        <>
+          <HintDialog
+            open={hintOpen}
+            onOpenChange={setHintOpen}
+            era={drawData.hints.era}
+            location={drawData.hints.location}
+            hintLevel={hintLevel}
+            onRevealLocation={() => setHintLevel(2)}
+          />
+          <MissingConfirmDialog
+            open={missingOpen}
+            onOpenChange={setMissingOpen}
+            roomLabel={drawData.room_label}
+            submitting={missingSubmitting}
+            onConfirmMissing={() => void handleConfirmMissing()}
+          />
+          <ShareSheetDialog
+            open={shareOpen}
+            onOpenChange={setShareOpen}
+            artifactId={drawData.artifact_id}
+            roomLabel={drawData.room_label}
+            silhouetteUrl={drawData.silhouette_url}
+          />
+        </>
+      ) : null}
 
       <OneMinuteTrialDialog
         open={trialOpen}

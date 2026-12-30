@@ -72,11 +72,11 @@ export function OneMinuteTrialDialog({
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
         <Dialog.Overlay className="dialog-overlay" />
-        <Dialog.Content className="dialog-content" aria-describedby="trial-dialog-desc">
+        <Dialog.Content className="sheet-content" aria-describedby="trial-dialog-desc">
           <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ duration: 0.2 }}
+            initial={{ opacity: 0, y: 6 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.2, ease: "easeOut" }}
             className="dialog-inner"
           >
             <div className="top-bar">
@@ -98,11 +98,11 @@ export function OneMinuteTrialDialog({
                 <img
                   src={artifact.silhouette_url}
                   alt="1분 체험용 유물 실루엣"
-                  width={168}
-                  height={168}
+                  width={160}
+                  height={160}
                   className={isFaceDown ? "silhouette-img silhouette-dim" : "silhouette-img"}
                 />
-                <p className="caption-sub">
+                <p className="caption-sub num-tabular">
                   {isFaceDown
                     ? `1분 체험 진행 중 · ${formatGazingDuration(liveElapsedMs, false)}`
                     : `${artifact.room_label} · 권장 1분 (언제든 뒤집을 수 있음)`}
@@ -114,7 +114,7 @@ export function OneMinuteTrialDialog({
               <button
                 type="button"
                 className={isFaceDown ? "btn-primary" : "btn-secondary"}
-                onClick={handleStartTrial}
+                onClick={() => void handleStartTrial()}
               >
                 {isFaceDown ? "뒤집고 이야기 열기 (Space)" : "엎어 두기 시작 (Space)"}
               </button>
