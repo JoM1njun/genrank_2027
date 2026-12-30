@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
-  drawOneArtifact,
+  drawOneArtifactHybrid,
   type DrawRelaxationMode,
 } from "@/lib/server/snapshot-store";
 
@@ -43,7 +43,7 @@ export async function GET(request: NextRequest) {
   const relax = parseRelaxMode(searchParams.get("relax"));
   const seed = searchParams.get("seed");
 
-  const result = drawOneArtifact({
+  const result = await drawOneArtifactHybrid({
     room,
     inviteId,
     seenIds,

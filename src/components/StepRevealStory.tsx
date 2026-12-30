@@ -6,6 +6,7 @@
  * - Regular(>=768px, 태블릿·데스크톱): 2단(좌: 감상 시간·공식 소장품 정보, 우: 한 줄 기록·공유/다음 액션)
  */
 
+import Link from "next/link";
 import { useEffect, useState } from "react";
 import { motion } from "motion/react";
 import type { ArtifactRevealPayload } from "@/lib/server/snapshot-store";
@@ -195,14 +196,22 @@ export function StepRevealStory({
             {revealData.image_license_note ? (
               <p className="license-note">{revealData.image_license_note}</p>
             ) : null}
-            <a
-              href={revealData.official_page_url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="official-link"
-            >
-              박물관 소장품 원문 페이지 보기
-            </a>
+            <div className="reveal-links-row">
+              <a
+                href={revealData.official_page_url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="official-link"
+              >
+                박물관 소장품 원문 페이지 보기
+              </a>
+              <Link
+                href={`/artifact/${encodeURIComponent(revealData.artifact_id)}`}
+                className="official-link official-link-secondary"
+              >
+                유물 고유 상세 페이지 보기
+              </Link>
+            </div>
           </div>
         </article>
       </div>

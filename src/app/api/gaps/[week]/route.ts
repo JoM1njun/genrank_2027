@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getWeeklyGapReport } from "@/lib/server/snapshot-store";
+import { getWeeklyGapReportHybrid } from "@/lib/server/snapshot-store";
 
 export const dynamic = "force-dynamic";
 
@@ -15,7 +15,7 @@ interface RouteContext {
 export async function GET(_request: NextRequest, context: RouteContext) {
   const { week } = await context.params;
   const decodedWeek = decodeURIComponent(week).trim();
-  const report = getWeeklyGapReport(decodedWeek);
+  const report = await getWeeklyGapReportHybrid(decodedWeek);
 
   if (report.status === "invalid_week") {
     return NextResponse.json(

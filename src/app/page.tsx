@@ -1,5 +1,5 @@
 import { OneArtifactExperience } from "@/components/OneArtifactExperience";
-import { drawOneArtifact } from "@/lib/server/snapshot-store";
+import { drawOneArtifactHybrid } from "@/lib/server/snapshot-store";
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +21,7 @@ export default async function HomePage({ searchParams }: HomePageProps) {
       ? resolvedParams.room.trim()
       : null;
 
-  const initialDraw = drawOneArtifact({
+  const initialDraw = await drawOneArtifactHybrid({
     room,
     inviteId,
   });

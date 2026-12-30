@@ -1,0 +1,147 @@
+name: Weekly GenRank & Museum Snapshot Sync
+
+on:
+  schedule:
+    # 매주 월요일 09:10 KST (00:10 UTC) 자동 실행 — GenRank 새 측정 주 반영 및 무료 쿼터 보호
+    - cron: "10 0 * * 1"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "외부 API 호출 없이 계획만 검증 (--dry-run)"
+        required: false
+        type: boolean
+        default: false
+      seed_fallback:
+        description: "시드 폴백 모드로 파이프라인 실행 (--seed-fallback)"
+        required: false
+        type: boolean
+        default: false
+      museum_adapter:
+        description: "박물관 수집 어댑터 선택"
+        required: false
+        type: choice
+        default: all
+        options:
+          - all
+          - emuseum
+          - mmca-collection
+          - mmca-exhibition
+          - public-museum
+
+concurrency:
+  group: weekly-genrank-museum-sync
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  sync-snapshots:
+    name: Sync Weekly Snapshots & Verify Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Sync GenRank.com weekly excluded entities & gaps
+        env:
+          GENRANK_BASE_URL: ${{ secrets.GENRANK_BASE_URL }}
+          GENRANK_API_KEY: ${{ secrets.GENRANK_API_KEY }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          INPUT_SEED_FALLBACK: ${{ inputs.seed_fallback }}
+        run: |
+          ARGS=""
+          if [ "$INPUT_DRY_RUN" = "true" ]; then
+            ARGS="$ARGS --dry-run"
+          fi
+          if [ "$INPUT_SEED_FALLBACK" = "true" ] || [ -z "$GENRANK_API_KEY" ]; then
+            echo "GENRANK_API_KEY 미설정 또는 시드 폴백 선택 -> --seed-fallback 적용"
+            ARGS="$ARGS --seed-fallback"
+          fi
+          node --experimental-strip-types scripts/sync-genrank.ts $ARGS
+
+      - name: Sync museum collections, exhibitions & directory
+        env:
+          EMUSEUM_BASE_URL: ${{ secrets.EMUSEUM_BASE_URL }}
+          EMUSEUM_API_KEY: ${{ secrets.EMUSEUM_API_KEY }}
+          MMCA_COLLECTION_URL: ${{ secrets.MMCA_COLLECTION_URL }}
+          MMCA_COLLECTION_KEY: ${{ secrets.MMCA_COLLECTION_KEY }}
+          PUBLIC_MUSEUM_INFO_URL: ${{ secrets.PUBLIC_MUSEUM_INFO_URL }}
+          PUBLIC_MUSEUM_INFO_KEY: ${{ secrets.PUBLIC_MUSEUM_INFO_KEY }}
+          MMCA_EXHIBITION_URL: ${{ secrets.MMCA_EXHIBITION_URL }}
+          MMCA_EXHIBITION_KEY: ${{ secrets.MMCA_EXHIBITION_KEY }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          INPUT_SEED_FALLBACK: ${{ inputs.seed_fallback }}
+          INPUT_ADAPTER: ${{ inputs.museum_adapter || 'all' }}
+        run: |
+          ARGS="--adapter=${INPUT_ADAPTER}"
+          if [ "$INPUT_DRY_RUN" = "true" ]; then
+            ARGS="$ARGS --dry-run"
+          fi
+          if [ "$INPUT_SEED_FALLBACK" = "true" ] || [ -z "$EMUSEUM_API_KEY" ]; then
+            echo "EMUSEUM_API_KEY 미설정 또는 시드 폴백 선택 -> --seed-fallback 적용"
+            ARGS="$ARGS --seed-fallback"
+          fi
+          node --experimental-strip-types scripts/sync-museums.ts $ARGS
+
+      - name: Rebuild free-use verified silhouettes
+        env:
+          INPUT_DRY_RUN: ${{ inputs.dry_run }}
+          INPUT_SEED_FALLBACK: ${{ inputs.seed_fallback }}
+        run: |
+          if [ "$INPUT_DRY_RUN" = "true" ]; then
+            echo "Dry run mode: skipping silhouette rebuild."
+            exit 0
+          fi
+          ARGS=""
+          if [ "$INPUT_SEED_FALLBACK" = "true" ]; then
+            ARGS="--seed-fallback"
+          fi
+          node --experimental-strip-types scripts/build-silhouettes.ts $ARGS
+
+      - name: Run TypeScript typecheck
+        run: npm run typecheck
+
+      - name: Write weekly snapshot summary
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const excluded = JSON.parse(fs.readFileSync("data/snapshots/excluded_entities.json", "utf8"));
+            const gaps = JSON.parse(fs.readFileSync("data/snapshots/genrank-weekly-gaps.json", "utf8"));
+            const artifacts = JSON.parse(fs.readFileSync("data/snapshots/nmk-artifacts.json", "utf8"));
+            const lines = [
+              "### Weekly Snapshot Sync Summary",
+              `- **Measured Week**: \`${excluded.week_start}\` (누적 ${excluded.measured_week_count}주)`,
+              `- **Sync Mode**: \`${excluded.mode}\``,
+              `- **AI Excluded Entities**: ${excluded.excluded_entities.length}건`,
+              `- **Open Museum Artifacts**: ${artifacts.eligible_count}/${artifacts.total_count}점`,
+              `- **Weekly Gap Museums**: ${gaps.museums.length}곳`,
+              "- **Attribution**: 출처 GenRank.com"
+            ];
+            fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, lines.join("\n") + "\n");
+          '
+
+      - name: Upload refreshed snapshot artifacts (excluding *.local.json)
+        uses: actions/upload-artifact@v4
+        with:
+          name: weekly-snapshots-${{ github.run_number }}
+          retention-days: 30
+          path: |
+            data/snapshots/excluded_entities.json
+            data/snapshots/genrank-weekly-gaps*.json
+            data/snapshots/nmk-artifacts.json
+            data/snapshots/mmca-collections.json
+            data/snapshots/mmca-exhibitions.json
+            data/snapshots/public-museums.json
+            !data/snapshots/*.local.json

@@ -5,6 +5,7 @@
  * - Controls vs Content 분리: 상단 스티키 블러 헤더 + 하단 블러 출처 바
  * - motion AnimatePresence로 3단계(오늘의 한 점 -> 엎어 두기 -> 열리는 이야기) 절제된 전환
  * - Radix UI Dialog 4종(힌트 단계, '없어요' 확인, 1분 체험, 공유 시트) 통합 제어
+ * - 느린 응답·API 오류·타임아웃 시 비차단 상태 배너와 재시도/1분 체험 폴백 제공
  */
 
 import { AnimatePresence } from "motion/react";
@@ -25,6 +26,7 @@ import type {
 } from "@/lib/server/snapshot-store";
 import { AttributionFooter } from "./AttributionFooter";
 import { HintDialog } from "./HintDialog";
+import { recordArtifactSeenForWeek } from "./LocalCollectionSummary";
 import { MissingConfirmDialog } from "./MissingConfirmDialog";
 import { OneMinuteTrialDialog } from "./OneMinuteTrialDialog";
 import { ShareSheetDialog } from "./ShareSheetDialog";
@@ -32,6 +34,7 @@ import {
   ApiErrorNotice,
   EmptyCandidateNotice,
   SlowLoadingNotice,
+  StatusBanner,
 } from "./StatusFeedback";
 import { StepFaceDown } from "./StepFaceDown";
 import { type RoomFilterValue, StepOneArtifact } from "./StepOneArtifact";
@@ -41,7 +44,8 @@ import { ThemeToggle } from "./ThemeToggle";
 type ExperienceStep = "discover" | "facedown" | "reveal";
 
 const SEEN_STORAGE_KEY = "one-artifact:seen:v1";
-const SLOW_THRESHOLD_MS = 1400;
+const SLOW_THRESHOLD_MS = 1200;
+const REQUEST_TIMEOUT_MS = 8000;
 
 function readSeenIds(): string[] {
   if (typeof window === "undefined") return [];
@@ -113,6 +117,7 @@ export function OneArtifactExperience({
   } | null>(null);
 
   const slowTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const abortControllerRef = useRef<AbortController | null>(null);
 
   const clearSlowTimer = () => {
     if (slowTimerRef.current !== null) {
@@ -121,7 +126,19 @@ export function OneArtifactExperience({
     }
   };
 
+  const abortPendingRequest = () => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+      abortControllerRef.current = null;
+    }
+  };
+
   const fetchReveal = useCallback(async (artifactId: string) => {
+    abortPendingRequest();
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
+    const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+
     setRevealLoading(true);
     setRevealSlow(false);
     setRevealError(null);
@@ -131,6 +148,7 @@ export function OneArtifactExperience({
     try {
       const res = await fetch(`/api/artifacts/${encodeURIComponent(artifactId)}/reveal`, {
         cache: "no-store",
+        signal: controller.signal,
       });
       const json = (await res.json()) as ArtifactRevealPayload | { ok: false; message?: string };
       if (!res.ok || !("ok" in json) || !json.ok) {
@@ -143,11 +161,18 @@ export function OneArtifactExperience({
       } else {
         setRevealData(json);
         addSeenId(artifactId);
+        recordArtifactSeenForWeek(artifactId, json.week_start);
       }
-    } catch {
-      setRevealError("네트워크 연결이 원활하지 않아 소장품 정보를 열지 못했습니다.");
+    } catch (err) {
+      const isAbort = err instanceof DOMException && err.name === "AbortError";
+      setRevealError(
+        isAbort
+          ? "응답 시간이 초과되었습니다. 잠시 후 다시 열어 주세요."
+          : "네트워크 연결이 원활하지 않아 소장품 정보를 열지 못했습니다."
+      );
       setRevealData(null);
     } finally {
+      clearTimeout(timeoutId);
       clearSlowTimer();
       setRevealLoading(false);
       setRevealSlow(false);
@@ -171,6 +196,11 @@ export function OneArtifactExperience({
 
   const fetchDraw = useCallback(
     async (opts?: { room?: RoomFilterValue; relax?: DrawRelaxationMode; customSeen?: string[] }) => {
+      abortPendingRequest();
+      const controller = new AbortController();
+      abortControllerRef.current = controller;
+      const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+
       const room = opts?.room ?? selectedRoom;
       const relax = opts?.relax ?? "none";
       const seen = opts?.customSeen ?? readSeenIds();
@@ -195,7 +225,11 @@ export function OneArtifactExperience({
 
         const res = await fetch(`/api/draw?${params.toString()}`, {
           cache: "no-store",
+          signal: controller.signal,
         });
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status}`);
+        }
         const json = (await res.json()) as DrawSuccessPayload | DrawShortagePayload;
 
         if (json.ok) {
@@ -207,9 +241,15 @@ export function OneArtifactExperience({
           setShortageData(json);
           setStep("discover");
         }
-      } catch {
-        setDrawError("전시실 후보를 불러오는 중 연결이 끊어졌습니다. 잠시 후 다시 시도해 주세요.");
+      } catch (err) {
+        const isAbort = err instanceof DOMException && err.name === "AbortError";
+        setDrawError(
+          isAbort
+            ? "후보 조회 응답이 지연되고 있습니다. 다시 시도하거나 1분 체험으로 바로 진행할 수 있습니다."
+            : "전시실 후보를 불러오는 중 연결이 끊어졌습니다. 다시 시도하거나 1분 체험을 이용해 주세요."
+        );
       } finally {
+        clearTimeout(timeoutId);
         clearSlowTimer();
         setDrawLoading(false);
         setDrawSlow(false);
@@ -219,7 +259,10 @@ export function OneArtifactExperience({
   );
 
   useEffect(() => {
-    return () => clearSlowTimer();
+    return () => {
+      clearSlowTimer();
+      abortPendingRequest();
+    };
   }, []);
 
   const handleChangeRoom = (room: RoomFilterValue) => {
@@ -329,6 +372,7 @@ export function OneArtifactExperience({
     revealData?.source_question_url ??
     drawData?.source_question_url ??
     shortageData?.source_question_url;
+  const gapReportHref = `/gap/nmk/${encodeURIComponent(activeWeekStart)}`;
 
   const displayDuration = overrideDuration
     ? formatGazingDuration(overrideDuration.totalMs, overrideDuration.includedScreenOff)
@@ -344,6 +388,9 @@ export function OneArtifactExperience({
         ? "엎어 두기"
         : "열리는 이야기";
 
+  const showNonBlockingBanner =
+    step === "discover" && Boolean(drawData) && (drawSlow || Boolean(drawError));
+
   return (
     <main
       className={step === "facedown" ? "shell shell-facedown" : "shell"}
@@ -353,7 +400,7 @@ export function OneArtifactExperience({
         <span className="step-label">{headerTitle}</span>
         <div className="top-bar-actions">
           {step === "discover" ? (
-            <Link href={`/gap/nmk/${activeWeekStart}`} className="subtle-link">
+            <Link href={gapReportHref} className="subtle-link">
               이번 주 빈틈
             </Link>
           ) : step === "facedown" ? (
@@ -378,20 +425,32 @@ export function OneArtifactExperience({
       </header>
 
       <div className="shell-body">
-        {drawLoading ? (
-          <SlowLoadingNotice isSlow={drawSlow} />
-        ) : drawError ? (
+        {showNonBlockingBanner ? (
+          <StatusBanner
+            tone={drawError ? "error" : "slow"}
+            message={
+              drawError ??
+              "선택한 조건으로 새 후보를 불러오는 중 응답이 평소보다 느립니다."
+            }
+            onRetry={() => void fetchDraw()}
+            onFallback={() => setTrialOpen(true)}
+          />
+        ) : null}
+
+        {drawLoading && !drawData ? (
+          <SlowLoadingNotice
+            isSlow={drawSlow}
+            onCancelRetry={() => void fetchDraw()}
+          />
+        ) : drawError && !drawData ? (
           <ApiErrorNotice
             message={drawError}
             onRetry={() => void fetchDraw()}
-            secondaryAction={
-              drawData
-                ? {
-                    label: "지금 여기서 1분 해 보기",
-                    onClick: () => setTrialOpen(true),
-                  }
-                : undefined
-            }
+            secondaryAction={{
+              label: "지금 여기서 1분 해 보기",
+              onClick: () => setTrialOpen(true),
+            }}
+            gapReportHref={gapReportHref}
           />
         ) : (
           <AnimatePresence mode="wait">
@@ -415,12 +474,18 @@ export function OneArtifactExperience({
                   message={shortageData.message}
                   relaxationOptions={shortageData.relaxation_options}
                   onSelectRelaxation={handleSelectRelaxation}
+                  gapReportHref={gapReportHref}
                 />
               ) : (
                 <ApiErrorNotice
                   key="empty-error"
                   message="전시실 후보를 찾을 수 없습니다."
                   onRetry={() => void fetchDraw()}
+                  secondaryAction={{
+                    label: "지금 여기서 1분 해 보기",
+                    onClick: () => setTrialOpen(true),
+                  }}
+                  gapReportHref={gapReportHref}
                 />
               )
             ) : step === "facedown" ? (

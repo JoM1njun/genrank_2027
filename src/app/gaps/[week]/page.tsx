@@ -2,9 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AttributionFooter } from "@/components/AttributionFooter";
+import { DataEvidenceBadge } from "@/components/DataEvidenceBadge";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { GENRANK_ATTRIBUTION } from "@/lib/attribution";
-import { getWeeklyGapReport } from "@/lib/server/snapshot-store";
+import { getWeeklyGapReportHybrid } from "@/lib/server/snapshot-store";
 
 export const dynamic = "force-dynamic";
 
@@ -14,7 +15,7 @@ interface PageProps {
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { week } = await params;
-  const report = getWeeklyGapReport(decodeURIComponent(week));
+  const report = await getWeeklyGapReportHybrid(decodeURIComponent(week));
   if (report.status !== "ok") {
     return {
       title: "이번 주 빈틈 — 하나만 보고 나오기",
@@ -49,7 +50,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
  */
 export default async function WeeklyGapsPage({ params }: PageProps) {
   const { week } = await params;
-  const report = getWeeklyGapReport(decodeURIComponent(week));
+  const report = await getWeeklyGapReportHybrid(decodeURIComponent(week));
 
   if (report.status !== "ok") {
     notFound();
@@ -91,15 +92,27 @@ export default async function WeeklyGapsPage({ params }: PageProps) {
                     기관 상세 주소
                   </Link>
                 </div>
+                <DataEvidenceBadge meta={museum.genrank_meta} />
                 <p className="gap-stat-main">
-                  닫힌 전시실을 알린 AI 답변:{" "}
+                  AI 언급 유물{" "}
+                  <strong className="num-tabular">{museum.cross_analysis.ai_mentioned_total}종</strong>{" "}
+                  중 열린 전시실 비율{" "}
                   <strong className="num-tabular">
-                    {museum.total_ai_answers_checked}편 중 {museum.answers_mentioning_closed_galleries}편
-                  </strong>{" "}
-                  ({museum.closed_gallery_coverage_percent}%)
+                    {museum.cross_analysis.ai_mentioned_in_open_rate_percent}%
+                  </strong>
+                  {" · "}AI 미언급 열린 후보{" "}
+                  <strong className="num-tabular">
+                    {museum.cross_analysis.unmentioned_open_verified_count}점
+                  </strong>
+                  {" · "}닫힌 전시실 안내 누락률{" "}
+                  <strong className="num-tabular">
+                    {museum.cross_analysis.closed_gallery_omission_rate_percent}%
+                  </strong>
                 </p>
                 <p className="gap-metric-credit">
                   <span className="num-tabular">{museum.metric_attribution.measuredWeekLabel}</span>
+                  <span aria-hidden="true">{GENRANK_ATTRIBUTION.separator}</span>
+                  <span>{museum.metric_attribution.refreshScheduleLabel}</span>
                   <span aria-hidden="true">{GENRANK_ATTRIBUTION.separator}</span>
                   {museum.metric_attribution.hasVerifiedSourceUrl &&
                   museum.metric_attribution.sourceQuestionUrl ? (

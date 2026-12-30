@@ -24,6 +24,8 @@ export const GENRANK_ATTRIBUTION = {
   sourceLinkLabel: "원본 질문 보기",
   /** 원문 상세 경로 미확정/만료 시 안전한 대체 안내 문구 */
   sourceFallbackNote: "GenRank.com 기준 데이터 (상세 경로 변동 시 404 방지 폴백 적용)",
+  /** 주간 스냅샷 갱신 일정 안내 */
+  refreshScheduleLabel: "매주 월요일 스냅샷 갱신 (일요일 무료 한도 보호)",
   /** 기획서 기준 초기 측정 시작 주 (2026-12-20, 일요일 기준 주 시작일) */
   baselineWeekStart: "2026-12-20",
 } as const;
@@ -49,6 +51,8 @@ export interface MetricAttribution {
   sourceLinkLabel: string;
   /** 원본 질문 링크 부재/만료 시 대체 안내 문구 */
   sourceFallbackNote: string;
+  /** 스냅샷 갱신 일정 안내 */
+  refreshScheduleLabel: string;
 }
 
 export interface FooterAttributionSlot {
@@ -206,5 +210,6 @@ export function createMetricAttribution(params: {
     hasVerifiedSourceUrl: verifiedUrl !== null,
     sourceLinkLabel: params.sourceLinkLabel ?? GENRANK_ATTRIBUTION.sourceLinkLabel,
     sourceFallbackNote: GENRANK_ATTRIBUTION.sourceFallbackNote,
+    refreshScheduleLabel: GENRANK_ATTRIBUTION.refreshScheduleLabel,
   };
 }
