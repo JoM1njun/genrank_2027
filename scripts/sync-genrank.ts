@@ -20,6 +20,7 @@ import {
   GENRANK_ATTRIBUTION,
   calculateMeasuredWeekCount,
   getMeasurementWeekStart,
+  resolveSafeSourceQuestionUrl,
 } from "../src/lib/attribution.ts";
 import {
   KNOWN_ENTITY_ALIASES,
@@ -222,13 +223,14 @@ function mergeExcludedEntity(
   store: Map<string, ExcludedEntityRecord>,
   rawEntity: string,
   weekStart: string,
-  questionUrl: string
+  questionUrl: string | null
 ): void {
   const resolved = resolveCanonicalEntity(rawEntity);
   if (!resolved.normalized_key || resolved.normalized_key.length < 2) {
     return;
   }
 
+  const safeUrl = resolveSafeSourceQuestionUrl(questionUrl);
   const existing = store.get(resolved.normalized_key);
   if (existing) {
     existing.mention_count += 1;
@@ -236,8 +238,8 @@ function mergeExcludedEntity(
     if (!existing.aliases.includes(rawEntity.trim())) {
       existing.aliases.push(rawEntity.trim());
     }
-    if (questionUrl && !existing.source_question_urls.includes(questionUrl)) {
-      existing.source_question_urls.push(questionUrl);
+    if (safeUrl && !existing.source_question_urls.includes(safeUrl)) {
+      existing.source_question_urls.push(safeUrl);
     }
     if (existing.category === "unknown" && resolved.category !== "unknown") {
       existing.category = resolved.category;
@@ -253,32 +255,32 @@ function mergeExcludedEntity(
     mention_count: 1,
     first_seen_week: weekStart,
     last_seen_week: weekStart,
-    source_question_urls: questionUrl ? [questionUrl] : [GENRANK_ATTRIBUTION.siteUrl],
+    source_question_urls: safeUrl ? [safeUrl] : [],
   });
 }
 
-function buildSeedFallbackData(weekStart: string): {
-  rawMentions: Array<{ entity: string; questionUrl: string }>;
+function buildSeedFallbackData(): {
+  rawMentions: Array<{ entity: string; questionUrl: string | null }>;
   totalAnswersChecked: number;
   answersMentioningClosed: number;
   sourceUrls: string[];
 } {
   // docs/spec-one-artifact.md 1절/6절 2차본 기준 초기 베이스라인 데이터
-  const defaultQuestionUrl = `${GENRANK_ATTRIBUTION.siteUrl}/questions/korea-museum-recommendation`;
+  // 오프라인 시드 폴백에서는 외부 404 경로를 방지하기 위해 상세 질문 URL을 비워 둔다.
   return {
     rawMentions: [
-      { entity: "국립중앙박물관", questionUrl: defaultQuestionUrl },
-      { entity: "금동미륵보살반가사유상 (국보 제83호)", questionUrl: defaultQuestionUrl },
-      { entity: "반가사유상", questionUrl: defaultQuestionUrl },
-      { entity: "경천사지 10층 석탑", questionUrl: defaultQuestionUrl },
-      { entity: "경천사지 십층석탑", questionUrl: defaultQuestionUrl },
-      { entity: "청자 상감운학문 매병", questionUrl: defaultQuestionUrl },
-      { entity: "백자 달항아리", questionUrl: defaultQuestionUrl },
-      { entity: "황남대총 북분 금관", questionUrl: defaultQuestionUrl },
+      { entity: "국립중앙박물관", questionUrl: null },
+      { entity: "금동미륵보살반가사유상 (국보 제83호)", questionUrl: null },
+      { entity: "반가사유상", questionUrl: null },
+      { entity: "경천사지 10층 석탑", questionUrl: null },
+      { entity: "경천사지 십층석탑", questionUrl: null },
+      { entity: "청자 상감운학문 매병", questionUrl: null },
+      { entity: "백자 달항아리", questionUrl: null },
+      { entity: "황남대총 북분 금관", questionUrl: null },
     ],
     totalAnswersChecked: 6,
     answersMentioningClosed: 0,
-    sourceUrls: [defaultQuestionUrl],
+    sourceUrls: [],
   };
 }
 
@@ -296,14 +298,17 @@ async function main(): Promise<void> {
     previousSnapshot?.first_measured_week ?? GENRANK_ATTRIBUTION.baselineWeekStart;
   const measuredWeekCount = calculateMeasuredWeekCount(firstMeasuredWeek, weekStart);
 
-  // 이전 누적 엔티티 로드 (새 주마다 누적 갱신)
+  // 이전 누적 엔티티 로드 (새 주마다 누적 갱신, 만료/임시 URL은 자동 정화)
   const entityMap = new Map<string, ExcludedEntityRecord>();
   if (previousSnapshot?.excluded_entities) {
     for (const prev of previousSnapshot.excluded_entities) {
+      const cleanedUrls = (prev.source_question_urls ?? [])
+        .map((u) => resolveSafeSourceQuestionUrl(u))
+        .filter((u): u is string => u !== null);
       entityMap.set(prev.normalized_key, {
         ...prev,
         aliases: [...prev.aliases],
-        source_question_urls: [...prev.source_question_urls],
+        source_question_urls: cleanedUrls,
       });
     }
   }
@@ -324,10 +329,11 @@ async function main(): Promise<void> {
     const modeLabel = options.seedFallback ? "seed-fallback" : "dry-run";
     console.log(`[sync-genrank] ${modeLabel} 모드로 실행 (외부 API 호출 0건, 쿼터 보호)`);
 
-    const seed = buildSeedFallbackData(weekStart);
+    const seed = buildSeedFallbackData();
     for (const row of seed.rawMentions) {
       mergeExcludedEntity(entityMap, row.entity, weekStart, row.questionUrl);
-      collectedQuestionUrls.add(row.questionUrl);
+      const safe = resolveSafeSourceQuestionUrl(row.questionUrl);
+      if (safe) collectedQuestionUrls.add(safe);
     }
     totalAiAnswersChecked = seed.totalAnswersChecked;
     answersMentioningClosed = seed.answersMentioningClosed;
@@ -600,10 +606,7 @@ async function main(): Promise<void> {
         })),
         total_ai_answers_checked: totalAiAnswersChecked,
         answers_mentioning_closed_galleries: answersMentioningClosed,
-        source_question_urls:
-          collectedQuestionUrls.size > 0
-            ? Array.from(collectedQuestionUrls)
-            : [GENRANK_ATTRIBUTION.siteUrl],
+        source_question_urls: Array.from(collectedQuestionUrls),
       },
     ],
   };

@@ -30,9 +30,7 @@
       "mention_count": 2,
       "first_seen_week": "2026-12-27",
       "last_seen_week": "2026-12-27",
-      "source_question_urls": [
-        "https://www.genrank.com/questions/korea-museum-recommendation"
-      ]
+      "source_question_urls": []
     },
     {
       "canonical": "반가사유상",
@@ -45,9 +43,7 @@
       "mention_count": 2,
       "first_seen_week": "2026-12-27",
       "last_seen_week": "2026-12-27",
-      "source_question_urls": [
-        "https://www.genrank.com/questions/korea-museum-recommendation"
-      ]
+      "source_question_urls": []
     },
     {
       "canonical": "국립중앙박물관",
@@ -59,9 +55,7 @@
       "mention_count": 1,
       "first_seen_week": "2026-12-27",
       "last_seen_week": "2026-12-27",
-      "source_question_urls": [
-        "https://www.genrank.com/questions/korea-museum-recommendation"
-      ]
+      "source_question_urls": []
     },
     {
       "canonical": "백자 달항아리",
@@ -73,9 +67,7 @@
       "mention_count": 1,
       "first_seen_week": "2026-12-27",
       "last_seen_week": "2026-12-27",
-      "source_question_urls": [
-        "https://www.genrank.com/questions/korea-museum-recommendation"
-      ]
+      "source_question_urls": []
     },
     {
       "canonical": "신라 금관",
@@ -88,9 +80,7 @@
       "mention_count": 1,
       "first_seen_week": "2026-12-27",
       "last_seen_week": "2026-12-27",
-      "source_question_urls": [
-        "https://www.genrank.com/questions/korea-museum-recommendation"
-      ]
+      "source_question_urls": []
     },
     {
       "canonical": "청자 상감운학문 매병",
@@ -102,9 +92,7 @@
       "mention_count": 1,
       "first_seen_week": "2026-12-27",
       "last_seen_week": "2026-12-27",
-      "source_question_urls": [
-        "https://www.genrank.com/questions/korea-museum-recommendation"
-      ]
+      "source_question_urls": []
     }
   ]
 }

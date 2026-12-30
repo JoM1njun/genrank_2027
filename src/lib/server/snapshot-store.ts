@@ -15,6 +15,7 @@ import {
   calculateMeasuredWeekCount,
   createFooterAttributionSlot,
   createMetricAttribution,
+  resolveSafeSourceQuestionUrl,
   type FooterAttributionSlot,
   type MetricAttribution,
 } from "../attribution.ts";
@@ -244,9 +245,13 @@ export function loadNeedsCheckQueue(cwd?: string): NeedsCheckQueueFile {
 }
 
 function getPrimarySourceQuestionUrl(excludedSnap: ExcludedEntitiesSnapshot | null): string {
+  const isLiveVerified = excludedSnap?.mode === "live";
   for (const item of excludedSnap?.excluded_entities ?? []) {
-    if (item.source_question_urls && item.source_question_urls.length > 0) {
-      return item.source_question_urls[0];
+    for (const candidate of item.source_question_urls ?? []) {
+      const safe = resolveSafeSourceQuestionUrl(candidate, { isLiveVerified });
+      if (safe) {
+        return safe;
+      }
     }
   }
   return GENRANK_ATTRIBUTION.siteUrl;
@@ -889,9 +894,11 @@ export function getWeeklyGapReport(
     GENRANK_ATTRIBUTION.baselineWeekStart;
   const measuredWeekCount = calculateMeasuredWeekCount(firstMeasuredWeek, gapSnap.week_start);
 
+  const isLiveVerified = excludedSnap?.mode === "live";
+
   const museums: WeeklyGapMuseumDetail[] = gapSnap.museums.map((museum) => {
-    const sourceQuestionUrl =
-      museum.source_question_urls[0] ?? getPrimarySourceQuestionUrl(excludedSnap);
+    const rawPrimaryUrl = museum.source_question_urls[0] ?? getPrimarySourceQuestionUrl(excludedSnap);
+    const verifiedPrimaryUrl = resolveSafeSourceQuestionUrl(rawPrimaryUrl, { isLiveVerified });
     const totalAnswers = museum.total_ai_answers_checked;
     const closedMentioned = museum.answers_mentioning_closed_galleries;
     const coveragePercent =
@@ -902,11 +909,14 @@ export function getWeeklyGapReport(
       museum_name: museum.museum_name,
       ai_mentioned_artifacts: museum.ai_mentioned_artifacts.map((name) => {
         const meta = entityLookup.get(name);
+        const safeUrls = (meta?.source_question_urls ?? [])
+          .map((u) => resolveSafeSourceQuestionUrl(u, { isLiveVerified }))
+          .filter((u): u is string => u !== null);
         return {
           name,
           mention_count: meta?.mention_count ?? 1,
           aliases: meta?.aliases ?? [name],
-          source_question_urls: meta?.source_question_urls ?? [sourceQuestionUrl],
+          source_question_urls: safeUrls,
         };
       }),
       closed_galleries: museum.closed_galleries_active.map((g) => {
@@ -926,7 +936,8 @@ export function getWeeklyGapReport(
       closed_gallery_coverage_percent: coveragePercent,
       metric_attribution: createMetricAttribution({
         measuredWeek: gapSnap.week_start,
-        sourceQuestionUrl,
+        sourceQuestionUrl: verifiedPrimaryUrl,
+        isLiveVerified,
       }),
     };
   });

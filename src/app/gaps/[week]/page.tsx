@@ -101,14 +101,19 @@ export default async function WeeklyGapsPage({ params }: PageProps) {
                 <p className="gap-metric-credit">
                   <span className="num-tabular">{museum.metric_attribution.measuredWeekLabel}</span>
                   <span aria-hidden="true">{GENRANK_ATTRIBUTION.separator}</span>
-                  <a
-                    href={museum.metric_attribution.sourceQuestionUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="gap-inline-link"
-                  >
-                    {museum.metric_attribution.sourceLinkLabel}
-                  </a>
+                  {museum.metric_attribution.hasVerifiedSourceUrl &&
+                  museum.metric_attribution.sourceQuestionUrl ? (
+                    <a
+                      href={museum.metric_attribution.sourceQuestionUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="gap-inline-link"
+                    >
+                      {museum.metric_attribution.sourceLinkLabel}
+                    </a>
+                  ) : (
+                    <span>{museum.metric_attribution.sourceFallbackNote}</span>
+                  )}
                 </p>
               </div>
 

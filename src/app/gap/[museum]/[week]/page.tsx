@@ -3,7 +3,10 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AttributionFooter } from "@/components/AttributionFooter";
 import { ThemeToggle } from "@/components/ThemeToggle";
-import { GENRANK_ATTRIBUTION } from "@/lib/attribution";
+import {
+  GENRANK_ATTRIBUTION,
+  resolveSafeSourceQuestionUrl,
+} from "@/lib/attribution";
 import { getMuseumWeeklyGapReport } from "@/lib/server/snapshot-store";
 
 export const dynamic = "force-dynamic";
@@ -112,14 +115,19 @@ export default async function MuseumWeeklyGapPage({ params }: PageProps) {
             <p className="gap-metric-credit">
               <span className="num-tabular">{item.metric_attribution.measuredWeekLabel}</span>
               <span aria-hidden="true">{GENRANK_ATTRIBUTION.separator}</span>
-              <a
-                href={item.metric_attribution.sourceQuestionUrl}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="gap-inline-link"
-              >
-                {item.metric_attribution.sourceLinkLabel}
-              </a>
+              {item.metric_attribution.hasVerifiedSourceUrl &&
+              item.metric_attribution.sourceQuestionUrl ? (
+                <a
+                  href={item.metric_attribution.sourceQuestionUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="gap-inline-link"
+                >
+                  {item.metric_attribution.sourceLinkLabel}
+                </a>
+              ) : (
+                <span>{item.metric_attribution.sourceFallbackNote}</span>
+              )}
             </p>
           </section>
 
@@ -129,26 +137,35 @@ export default async function MuseumWeeklyGapPage({ params }: PageProps) {
                 AI 답변에 나온 유물 (후보에서 제외)
               </h2>
               <ul className="gap-list">
-                {item.ai_mentioned_artifacts.map((artifact) => (
-                  <li key={artifact.name} className="gap-list-item">
-                    <div className="gap-list-row">
-                      <span className="gap-item-name">{artifact.name}</span>
-                      <span className="gap-item-meta num-tabular">
-                        {artifact.mention_count}회 · {item.metric_attribution.measuredWeekLabel}
-                      </span>
-                    </div>
-                    {artifact.source_question_urls[0] ? (
-                      <a
-                        href={artifact.source_question_urls[0]}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="gap-source-link"
-                      >
-                        {GENRANK_ATTRIBUTION.sourceLinkLabel}
-                      </a>
-                    ) : null}
-                  </li>
-                ))}
+                {item.ai_mentioned_artifacts.map((artifact) => {
+                  const verifiedUrl = resolveSafeSourceQuestionUrl(
+                    artifact.source_question_urls[0]
+                  );
+                  return (
+                    <li key={artifact.name} className="gap-list-item">
+                      <div className="gap-list-row">
+                        <span className="gap-item-name">{artifact.name}</span>
+                        <span className="gap-item-meta num-tabular">
+                          {artifact.mention_count}회 · {item.metric_attribution.measuredWeekLabel}
+                        </span>
+                      </div>
+                      {verifiedUrl ? (
+                        <a
+                          href={verifiedUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="gap-source-link"
+                        >
+                          {GENRANK_ATTRIBUTION.sourceLinkLabel}
+                        </a>
+                      ) : (
+                        <p className="gap-item-note">
+                          {GENRANK_ATTRIBUTION.footerLabel} · 상세 질문 경로 갱신 시 연결
+                        </p>
+                      )}
+                    </li>
+                  );
+                })}
               </ul>
             </section>
 

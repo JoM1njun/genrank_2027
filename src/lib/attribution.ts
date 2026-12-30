@@ -3,6 +3,8 @@
  *
  * 기준 문서: docs/spec-one-artifact.md (2차본 기획서 8절 표기 규칙)
  * - 모든 수치/통계 옆에 측정 주와 원본 GenRank 질문 페이지 링크를 표기한다.
+ * - 외부 원본 질문 상세 경로가 비어 있거나 상대 경로·만료·시드 임시 경로인 경우
+ *   404 링크 노출을 방지하고 측정 주(YYYY-MM-DD)와 출처(GenRank.com) 안전 폴백을 사용한다.
  * - 모든 화면 하단 고정 슬롯에 "출처 GenRank.com"을 표기한다.
  * - 누적 측정 주 수는 최초 기준 주와 현재 측정 주를 바탕으로 자동 계산한다.
  */
@@ -20,19 +22,33 @@ export const GENRANK_ATTRIBUTION = {
   separator: " · ",
   /** 원문 링크 기본 라벨 */
   sourceLinkLabel: "원본 질문 보기",
+  /** 원문 상세 경로 미확정/만료 시 안전한 대체 안내 문구 */
+  sourceFallbackNote: "GenRank.com 기준 데이터 (상세 경로 변동 시 404 방지 폴백 적용)",
   /** 기획서 기준 초기 측정 시작 주 (2026-12-20, 일요일 기준 주 시작일) */
   baselineWeekStart: "2026-12-20",
 } as const;
+
+const ALLOWED_GENRANK_HOSTS = new Set(["www.genrank.com", "genrank.com"]);
+
+const INVALID_OR_EXPIRED_PATH_PATTERNS: RegExp[] = [
+  /^\/?$/i,
+  /^\/questions\/korea-museum-recommendation\/?$/i,
+  /(?:^|\/)(?:placeholder|example|dummy|sample|todo|undefined|null)(?:\/|$)/i,
+];
 
 export interface MetricAttribution {
   /** 측정 주 시작일 (YYYY-MM-DD) */
   measuredWeek: string;
   /** 화면 표시용 측정 주 텍스트 (예: "측정 주 2026-12-20") */
   measuredWeekLabel: string;
-  /** 원본 GenRank 질문 페이지 URL */
-  sourceQuestionUrl: string;
+  /** 검증된 외부 원본 질문 상세 URL (유효하지 않으면 null -> 안전 폴백 표시) */
+  sourceQuestionUrl: string | null;
+  /** 검증된 외부 원본 질문 링크 보유 여부 */
+  hasVerifiedSourceUrl: boolean;
   /** 링크 접근성/표시 라벨 */
   sourceLinkLabel: string;
+  /** 원본 질문 링크 부재/만료 시 대체 안내 문구 */
+  sourceFallbackNote: string;
 }
 
 export interface FooterAttributionSlot {
@@ -53,6 +69,51 @@ const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
 
 function pad2(value: number): string {
   return String(value).padStart(2, "0");
+}
+
+/**
+ * 외부 GenRank 원본 질문 상세 URL을 검증한다.
+ * - 빈 값, 상대 경로, 비 http(s) 스킴, 허용 호스트 외 URL, 루트 전용(/),
+ *   시드 임시·만료 패턴을 걸러 404 링크 노출을 차단한다.
+ * - 유효한 외부 상세 URL일 때만 정규화된 https(s) 문자열을 반환하고, 아니면 null을 반환한다.
+ */
+export function resolveSafeSourceQuestionUrl(
+  rawUrl: string | null | undefined,
+  options?: { isLiveVerified?: boolean }
+): string | null {
+  if (options?.isLiveVerified === false) {
+    return null;
+  }
+  if (!rawUrl || typeof rawUrl !== "string") {
+    return null;
+  }
+
+  const trimmed = rawUrl.trim();
+  if (!trimmed || trimmed.startsWith("/") || trimmed.startsWith(".")) {
+    return null;
+  }
+
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    return null;
+  }
+
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+    return null;
+  }
+
+  if (!ALLOWED_GENRANK_HOSTS.has(parsed.hostname.toLowerCase())) {
+    return null;
+  }
+
+  const pathname = parsed.pathname.trim();
+  if (INVALID_OR_EXPIRED_PATH_PATTERNS.some((pattern) => pattern.test(pathname))) {
+    return null;
+  }
+
+  return parsed.toString();
 }
 
 /**
@@ -126,22 +187,24 @@ export function createFooterAttributionSlot(
 
 /**
  * 숫자/통계 옆에 부착하는 측정 주 및 GenRank 원문 질문 링크 메타데이터를 생성한다.
+ * 유효한 외부 상세 URL이 없으면 sourceQuestionUrl을 null로 반환해 404 링크 대신 폴백 안내를 노출한다.
  */
 export function createMetricAttribution(params: {
   measuredWeek: string;
-  sourceQuestionUrl: string;
+  sourceQuestionUrl?: string | null;
   sourceLinkLabel?: string;
+  isLiveVerified?: boolean;
 }): MetricAttribution {
-  const url = params.sourceQuestionUrl.trim();
-  const safeUrl =
-    url.startsWith("https://www.genrank.com") || url.startsWith("https://genrank.com")
-      ? url
-      : GENRANK_ATTRIBUTION.siteUrl;
+  const verifiedUrl = resolveSafeSourceQuestionUrl(params.sourceQuestionUrl, {
+    isLiveVerified: params.isLiveVerified,
+  });
 
   return {
     measuredWeek: params.measuredWeek,
     measuredWeekLabel: formatMeasurementWeekLabel(params.measuredWeek),
-    sourceQuestionUrl: safeUrl,
+    sourceQuestionUrl: verifiedUrl,
+    hasVerifiedSourceUrl: verifiedUrl !== null,
     sourceLinkLabel: params.sourceLinkLabel ?? GENRANK_ATTRIBUTION.sourceLinkLabel,
+    sourceFallbackNote: GENRANK_ATTRIBUTION.sourceFallbackNote,
   };
 }
