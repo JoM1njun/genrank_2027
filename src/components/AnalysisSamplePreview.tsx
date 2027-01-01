@@ -33,11 +33,10 @@ export function AnalysisSamplePreview({
       <div className="sample-preview-header">
         <div className="sample-preview-copy">
           <h2 id="sample-preview-heading" className="gap-section-title">
-            실제 데이터 교차 선정 완료 예시 (1건)
+            실제 교차 선정 예시 (1건)
           </h2>
           <p className="gap-item-note num-tabular">
-            측정 주 {weekStart} 기준 4중 필터를 모두 통과한 실제 유물 1건의 선정 사유와 공식
-            소장품 연결 결과를 미리 볼 수 있습니다.
+            측정 주 {weekStart} 4중 필터를 통과한 실제 유물 1건의 선정 근거
           </p>
         </div>
         <button
@@ -47,7 +46,7 @@ export function AnalysisSamplePreview({
           aria-controls="sample-preview-panel"
           onClick={() => setExpanded((prev) => !prev)}
         >
-          {expanded ? "예시 접기" : "선정 예시 펼쳐 보기"}
+          {expanded ? "접기" : "예시 보기"}
         </button>
       </div>
 
@@ -81,7 +80,10 @@ export function AnalysisSamplePreview({
               <li key={item.step} className="sample-reason-item">
                 <div className="gap-list-row">
                   <span className="gap-item-name">{item.step}</span>
-                  <span className="meta-badge-pill">{item.status}</span>
+                  <span className="status-pill status-pill-open">
+                    <span className="status-dot status-dot-open" aria-hidden="true" />
+                    {item.status}
+                  </span>
                 </div>
                 <p className="gap-item-note">{item.detail}</p>
               </li>

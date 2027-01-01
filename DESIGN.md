@@ -87,11 +87,19 @@
 | `--ink-muted` | `#636059` (~5.7:1 AA+) | `#949087` (~5.9:1 base / 5.2:1 surface AA+) | 하단 출처, 관람 예절, 메타 정보 |
 | `--border-hairline` | `rgba(24, 25, 28, 0.12)` | `rgba(237, 234, 227, 0.11)` | 1px 헤어라인 구분선 |
 | `--border-strong` | `rgba(24, 25, 28, 0.28)` | `rgba(237, 234, 227, 0.24)` | Secondary CTA, 입력창, 모달 외곽선 |
-| `--accent-celadon` | `#4e6b5e` (~5.4:1 AA+) | `#8ca699` (~7.2:1 AAA) | 포커스 링(`2px solid`), 2초 엎음 진행 바 |
-| `--cta-primary-bg` / `--cta-primary-ink` | `#18191c` / `#f5f4f0` | `#edeae3` / `#0e0f12` | 단일 Primary CTA 고대비 반전 |
+| `--accent-primary` (`--accent-celadon`) | `#2b5b4f` (~7.0:1 AAA) | `#7db5a3` (~8.2:1 AAA) | 주조색(고려청자 비색): Primary CTA, 활성 탭, 핵심 수치, 열림 점(dot), 포커스 링 |
+| `--accent-primary-hover` | `#22493f` (~9.0:1 AAA) | `#90c4b3` (~9.5:1 AAA) | Primary CTA·강조 링크 호버 |
+| `--accent-primary-ink` | `#f5f4f0` (~7.0:1 AAA) | `#0c1210` (~8.1:1 AAA) | Primary Accent 채움 버튼 위 고대비 텍스트 |
+| `--accent-primary-soft` / `-border` | `rgba(43, 91, 79, 0.10)` / `0.36` | `rgba(125, 181, 163, 0.14)` / `0.40` | 활성 전시실 칩·열림 배지 배경/테두리 |
+| `--accent-status` | `#8a3e1d` (~6.9:1 AA+ / 5.4:1 soft pill) | `#de9269` (~7.7:1 AAA / 5.7:1 soft pill) | 상태색(웜 테라코타, 최소 사용): 닫힌 전시실·누락률 수치·AI 편중 막대 |
+| `--accent-status-soft` / `-border` | `rgba(138, 62, 29, 0.10)` / `0.34` | `rgba(222, 146, 105, 0.14)` / `0.38` | 휴실·주의 배지 배경/테두리 |
+| `--bar-neutral` | `rgba(24, 25, 28, 0.34)` | `rgba(237, 234, 227, 0.34)` | 차트 내 중립 비교 막대 |
+| `--cta-primary-bg` / `--cta-primary-ink` | `var(--accent-primary)` / `var(--accent-primary-ink)` | `var(--accent-primary)` / `var(--accent-primary-ink)` | 단일 Primary CTA (② 엎어 두기 화면은 저휘도 예외 유지) |
 | `--silhouette-filter` | `brightness(0.2) contrast(1.08)` | `none` | 실루엣 SVG 대비 최적화 |
 
-> **최소 대비 하한선**: 라이트·다크 모드 모두 본문 및 보조/출처 텍스트는 WCAG AA(`>= 4.5:1`) 이상을 유지한다.
+> **최소 대비 및 절제 규칙**:
+> - 라이트·다크 모드 모두 본문·보조 텍스트와 포인트 컬러 텍스트는 WCAG AA(`>= 4.5:1`) 이상을 유지한다.
+> - **80% 중립 배경 원칙**: 전체 화면 면적의 80% 이상은 기존 중립 배경(`--bg-base`, `--bg-surface`)을 유지하고, 포인트 컬러는 단일 핵심 액션(CTA)·활성 탭·핵심 KPI 수치·상태 점(dot)·포커스 링에만 절제해 사용한다.
 
 ---
 

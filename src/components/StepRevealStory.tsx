@@ -109,7 +109,12 @@ export function StepRevealStory({
   if (loading) {
     return (
       <section className="screen-content">
-        <SlowLoadingNotice label="소장품 이야기를 열고 있습니다" isSlow={isSlow} />
+        <SlowLoadingNotice
+          label="소장품 이야기를 열고 있습니다"
+          isSlow={isSlow}
+          onCancelRetry={onRetryReveal}
+          onAlternateRoom={onDrawNext}
+        />
       </section>
     );
   }
@@ -121,9 +126,10 @@ export function StepRevealStory({
           message={errorMessage ?? "소장품 정보를 불러오지 못했습니다."}
           onRetry={onRetryReveal}
           secondaryAction={{
-            label: "다른 한 점 뽑기",
+            label: "다른 열린 유물 뽑기",
             onClick: onDrawNext,
           }}
+          gapReportHref={`/gap/nmk/${encodeURIComponent(weekStart)}`}
         />
       </section>
     );

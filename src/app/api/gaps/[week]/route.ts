@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { toPublicSyncMetaSummary } from "@/lib/server/genrank-live";
 import { getWeeklyGapReportHybrid } from "@/lib/server/snapshot-store";
 
 export const dynamic = "force-dynamic";
@@ -41,10 +42,17 @@ export async function GET(_request: NextRequest, context: RouteContext) {
     );
   }
 
-  return NextResponse.json(report.data, {
-    status: 200,
-    headers: {
-      "Cache-Control": "public, s-maxage=3600, stale-while-revalidate=86400",
+  const primaryMeta = report.data.museums[0]?.genrank_meta;
+  return NextResponse.json(
+    {
+      ...report.data,
+      sync_meta: primaryMeta ? toPublicSyncMetaSummary(primaryMeta) : null,
     },
-  });
+    {
+      status: 200,
+      headers: {
+        "Cache-Control": "public, s-maxage=3600, stale-while-revalidate=86400",
+      },
+    }
+  );
 }

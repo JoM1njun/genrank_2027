@@ -57,8 +57,8 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 
 /**
  * 유물별 고유 상세·공유 SSR 페이지 (/artifact/[id])
- * - 검색 노출과 개별 공유를 위해 공식 소장품 메타데이터, AI 미언급 사유, 현장 확인 근거,
- *   GenRank 측정 주 출처, 인접 열린 유물 링크, JSON-LD 구조화 데이터를 첫 HTML에 SSR 렌더링한다.
+ * - 공식 소장품 메타데이터 + AI 미언급 비율·전시실별 편중·닫힌 전시실 제외 사유·측정 주 비교 근거를
+ *   첫 HTML에 SSR 렌더링한다.
  * - 유물명·시대·크기·재질·설명은 박물관 공개 데이터만 사용하며 AI 생성 문구를 넣지 않는다.
  */
 export default async function ArtifactDetailPage({ params }: PageProps) {
@@ -71,6 +71,9 @@ export default async function ArtifactDetailPage({ params }: PageProps) {
 
   const metaLine = [data.era, data.dimensions, data.material]
     .filter((v) => v && v.trim().length > 0 && v !== "공식 API 동기화 대기")
+    .join(" · ");
+  const closedGalleryNames = data.closed_galleries_summary
+    .map((g) => g.gallery_name)
     .join(" · ");
 
   const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://genrank2027.vercel.app";
@@ -97,11 +100,14 @@ export default async function ArtifactDetailPage({ params }: PageProps) {
       />
 
       <header className="floating-header">
-        <Link href="/" className="subtle-link">
+        <Link href="/" className="subtle-link subtle-link-accent">
           하나만 보고 나오기
         </Link>
         <div className="top-bar-actions">
-          <Link href={`/gap/nmk/${encodeURIComponent(data.week_start)}`} className="subtle-link">
+          <Link
+            href={`/gap/nmk/${encodeURIComponent(data.week_start)}`}
+            className="subtle-link subtle-link-accent"
+          >
             이번 주 빈틈
           </Link>
           <ThemeToggle />
@@ -120,57 +126,111 @@ export default async function ArtifactDetailPage({ params }: PageProps) {
           </section>
 
           <section className="gap-summary-block" aria-labelledby="artifact-evidence-heading">
-            <h2 id="artifact-evidence-heading" className="gap-section-title">
-              AI 언급 여부 및 선정 사유
-            </h2>
+            <div className="gap-block-header">
+              <h2 id="artifact-evidence-heading" className="gap-section-title">
+                AI 교차 분석 및 선정 근거
+              </h2>
+              <span
+                className={
+                  data.mentioned_by_ai
+                    ? "status-pill status-pill-warn"
+                    : "status-pill status-pill-open"
+                }
+              >
+                <span
+                  className={
+                    data.mentioned_by_ai
+                      ? "status-dot status-dot-warn"
+                      : "status-dot status-dot-open"
+                  }
+                  aria-hidden="true"
+                />
+                {data.mentioned_by_ai ? "AI 언급 제외" : "AI 미언급 후보"}
+              </span>
+            </div>
+
             <p className="gap-stat-main">{data.ai_mention_reason}</p>
-            <dl className="evidence-grid">
-              <div className="evidence-metric">
-                <dt className="evidence-metric-label">GenRank AI 답변 기준</dt>
-                <dd className="evidence-metric-value">
-                  {data.mentioned_by_ai ? "AI 언급 포함 (제외)" : "AI 미언급 확인 (후보)"}
+
+            <dl className="kpi-strip" aria-label="소장품 교차 분석 핵심 수치">
+              <div className="kpi-cell">
+                <dt className="kpi-label">AI 미언급 비율</dt>
+                <dd className="kpi-value kpi-value-primary num-tabular">
+                  {data.unmentioned_share_percent}%
                 </dd>
-                <dd className="evidence-metric-note num-tabular">
-                  AI 언급 유물 {data.ai_mentioned_artifacts_count}종 제외 대상 대조 완료
-                </dd>
-              </div>
-              <div className="evidence-metric">
-                <dt className="evidence-metric-label">소속 전시실 개방 상태</dt>
-                <dd className="evidence-metric-value">
-                  {data.is_gallery_open ? `지금 열림 (${data.room_label})` : "휴실·확인 필요"}
-                </dd>
-                <dd className="evidence-metric-note num-tabular">
-                  닫힌 전시실 {data.closed_galleries_excluded_count}곳 자동 제외
+                <dd className="kpi-sub num-tabular">
+                  열린 후보 {data.unmentioned_open_verified_count}점 · AI{" "}
+                  {data.ai_mentioned_artifacts_count}종 제외
                 </dd>
               </div>
-              <div className="evidence-metric">
-                <dt className="evidence-metric-label">14일 현장 확인</dt>
-                <dd className="evidence-metric-value num-tabular">{data.verified_at}</dd>
-                <dd className="evidence-metric-note">
-                  {data.verification_valid ? "현장 전시 확인 유효" : "현장 재확인 대기"}
+
+              <div className="kpi-cell">
+                <dt className="kpi-label">{data.gallery_name} 후보</dt>
+                <dd className="kpi-value kpi-value-primary num-tabular">
+                  {data.gallery_unmentioned_count}점
+                </dd>
+                <dd className="kpi-sub num-tabular">
+                  이 실 AI 언급 {data.gallery_ai_mentioned_count}종 · 외부 편중{" "}
+                  {data.ai_mentioned_outside_target_rate_percent}%
+                </dd>
+              </div>
+
+              <div className="kpi-cell">
+                <dt className="kpi-label">휴실 제외·확인</dt>
+                <dd
+                  className={
+                    data.closed_gallery_omission_rate_percent > 0
+                      ? "kpi-value kpi-value-status num-tabular"
+                      : "kpi-value kpi-value-primary num-tabular"
+                  }
+                >
+                  {data.closed_galleries_excluded_count}곳
+                </dd>
+                <dd className="kpi-sub num-tabular">
+                  안내 누락 {data.closed_gallery_omission_rate_percent}% · {data.verified_at}
                 </dd>
               </div>
             </dl>
+
+            <dl className="evidence-basis-list" aria-label="측정 주 비교 및 휴실 제외 근거">
+              <div className="evidence-basis-row">
+                <dt className="evidence-basis-label">측정 주 비교</dt>
+                <dd className="evidence-basis-value num-tabular">
+                  최초 기준 {data.first_measured_week} → 현재 {data.week_start} (누적{" "}
+                  {data.measured_week_count}주 ·{" "}
+                  {data.verification_valid ? "14일 현장 확인 유효" : "현장 재확인 대기"})
+                </dd>
+              </div>
+              <div className="evidence-basis-row">
+                <dt className="evidence-basis-label">닫힌 전시실 제외 사유</dt>
+                <dd className="evidence-basis-value num-tabular">
+                  {closedGalleryNames
+                    ? `${closedGalleryNames} — 상설전시실 개편·일부 휴실 기간 중 헛걸음 방지를 위해 자동 제외`
+                    : "현재 제외된 휴실 전시실 없음"}
+                </dd>
+              </div>
+            </dl>
+
             <p className="gap-metric-credit">
-              <span className="num-tabular">{data.metric_attribution.measuredWeekLabel}</span>
-              <span aria-hidden="true">{GENRANK_ATTRIBUTION.separator}</span>
-              <span className="num-tabular">누적 {data.measured_week_count}주</span>
-              <span aria-hidden="true">{GENRANK_ATTRIBUTION.separator}</span>
               <span>{data.refresh_schedule_label}</span>
-              <span aria-hidden="true">{GENRANK_ATTRIBUTION.separator}</span>
-              {data.metric_attribution.hasVerifiedSourceUrl &&
-              data.metric_attribution.sourceQuestionUrl ? (
-                <a
-                  href={data.metric_attribution.sourceQuestionUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="gap-inline-link"
-                >
-                  {data.metric_attribution.sourceLinkLabel}
-                </a>
-              ) : (
-                <span>{data.metric_attribution.sourceFallbackNote}</span>
-              )}
+              {data.metric_attribution.referenceLinks.map((refLink) => (
+                <span key={refLink.url} className="gap-credit-item">
+                  <span aria-hidden="true">{GENRANK_ATTRIBUTION.separator}</span>
+                  <a
+                    href={refLink.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="gap-inline-link"
+                  >
+                    {refLink.label}
+                  </a>
+                </span>
+              ))}
+              {!data.metric_attribution.hasVerifiedSourceUrl ? (
+                <>
+                  <span aria-hidden="true">{GENRANK_ATTRIBUTION.separator}</span>
+                  <span>{data.metric_attribution.sourceFallbackNote}</span>
+                </>
+              ) : null}
             </p>
           </section>
 
@@ -195,9 +255,27 @@ export default async function ArtifactDetailPage({ params }: PageProps) {
               )}
               <div className="stage-caption">
                 <p className="caption-main">{data.room_label}</p>
-                {data.location_hint ? (
-                  <p className="caption-sub">{data.location_hint}</p>
-                ) : null}
+                <p className="stage-status-line">
+                  <span
+                    className={
+                      data.is_gallery_open
+                        ? "status-dot status-dot-open"
+                        : "status-dot status-dot-warn"
+                    }
+                    aria-hidden="true"
+                  />
+                  <span className={data.is_gallery_open ? "status-label-open" : "metric-status-text"}>
+                    {data.is_gallery_open ? "지금 열림" : "휴실·확인 필요"}
+                  </span>
+                  {data.location_hint ? (
+                    <>
+                      <span className="status-sep" aria-hidden="true">
+                        ·
+                      </span>
+                      <span className="stage-room-text">{data.location_hint}</span>
+                    </>
+                  ) : null}
+                </p>
               </div>
             </section>
 
@@ -246,15 +324,23 @@ export default async function ArtifactDetailPage({ params }: PageProps) {
               <h2 id="adjacent-artifacts-heading" className="gap-section-title">
                 같은 열린 전시실의 다른 미언급 유물 보기
               </h2>
-              <ul className="gap-sample-grid">
+              <ul className="gap-compact-list">
                 {data.adjacent_artifacts.map((neighbor) => (
-                  <li key={neighbor.id}>
+                  <li key={neighbor.id} className="gap-compact-row-link-wrap">
                     <Link
                       href={`/artifact/${encodeURIComponent(neighbor.id)}`}
-                      className="gap-sample-link"
+                      className="gap-compact-row-link"
                     >
-                      <span className="gap-item-name">{neighbor.title}</span>
-                      <span className="gap-item-meta">{neighbor.gallery_name}</span>
+                      <div className="gap-compact-top">
+                        <span className="gap-row-title">{neighbor.title}</span>
+                        <span className="status-pill status-pill-open">
+                          <span className="status-dot status-dot-open" aria-hidden="true" />
+                          지금 열림
+                        </span>
+                      </div>
+                      <span className="gap-compact-meta">
+                        {neighbor.gallery_name} · 소장품 상세 보기
+                      </span>
                     </Link>
                   </li>
                 ))}

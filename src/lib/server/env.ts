@@ -6,6 +6,8 @@
  * - 클라이언트 컴포넌트나 NEXT_PUBLIC_* 변수로 절대 노출하지 않는다.
  */
 
+import { GENRANK_API_BASE_URL } from "./genrank-client.ts";
+
 function assertServerOnly(): void {
   if (typeof window !== "undefined") {
     throw new Error("Server-only environment config cannot be accessed in the browser.");
@@ -19,6 +21,12 @@ function readRequiredEnv(name: string): string {
     throw new Error(`Missing required server environment variable: ${name}`);
   }
   return value.trim();
+}
+
+function readOptionalEnv(name: string, fallback: string): string {
+  assertServerOnly();
+  const value = process.env[name];
+  return value && value.trim().length > 0 ? value.trim() : fallback;
 }
 
 export interface ServerApiConfig {
@@ -48,7 +56,7 @@ export function getServerApiConfig(): ServerApiConfig {
   assertServerOnly();
   return {
     genrank: {
-      baseUrl: readRequiredEnv("GENRANK_BASE_URL"),
+      baseUrl: readOptionalEnv("GENRANK_BASE_URL", GENRANK_API_BASE_URL),
       apiKey: readRequiredEnv("GENRANK_API_KEY"),
     },
     emuseum: {

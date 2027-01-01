@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { toPublicSyncMetaSummary } from "@/lib/server/genrank-live";
 import {
   drawOneArtifactHybrid,
   type DrawRelaxationMode,
@@ -51,15 +52,29 @@ export async function GET(request: NextRequest) {
     seed,
   });
 
+  const syncMeta = toPublicSyncMetaSummary(result.evidence.genrank_meta);
+  const safePayload = {
+    ...result,
+    evidence: {
+      ...result.evidence,
+      genrank_meta: {
+        ...result.evidence.genrank_meta,
+        // /api/draw 응답에서는 스포일러 가능성 있는 엔티티명 목록을 비운다
+        live_mentioned_canonicals: [],
+      },
+    },
+    sync_meta: syncMeta,
+  };
+
   if (!result.ok) {
     const status = result.code === "SNAPSHOT_UNAVAILABLE" ? 503 : 404;
-    return NextResponse.json(result, {
+    return NextResponse.json(safePayload, {
       status,
       headers: { "Cache-Control": "no-store" },
     });
   }
 
-  return NextResponse.json(result, {
+  return NextResponse.json(safePayload, {
     status: 200,
     headers: { "Cache-Control": "no-store" },
   });

@@ -25,6 +25,7 @@ import {
   type GenRankSyncMetadata,
   type LiveGenRankProbeResult,
 } from "./genrank-live.ts";
+import { detectBrokenGenRankUrls } from "./genrank-links.ts";
 import { isArtifactExcludedByAi, normalizeEntityKey } from "./entity-normalizer.ts";
 import {
   FIELD_VERIFICATION_MAX_AGE_DAYS,
@@ -241,10 +242,22 @@ export interface ArtifactDetailPageData {
   image_license_note: string | null;
   silhouette_url: string;
   week_start: string;
+  first_measured_week: string;
   measured_week_count: number;
   refresh_schedule_label: string;
   closed_galleries_excluded_count: number;
   ai_mentioned_artifacts_count: number;
+  unmentioned_open_verified_count: number;
+  unmentioned_share_percent: number;
+  ai_mentioned_outside_target_rate_percent: number;
+  closed_gallery_omission_rate_percent: number;
+  gallery_ai_mentioned_count: number;
+  gallery_unmentioned_count: number;
+  closed_galleries_summary: Array<{
+    gallery_name: string;
+    closed_until: string;
+    reason: string;
+  }>;
   ai_mention_reason: string;
   genrank_meta: GenRankSyncMetadata;
   adjacent_artifacts: Array<{ id: string; title: string; gallery_name: string }>;
@@ -1152,7 +1165,8 @@ export function listSampleOpenArtifacts(
 export function getArtifactDetailPageData(
   artifactId: string,
   cwd?: string,
-  liveProbe?: LiveGenRankProbeResult | null
+  liveProbe?: LiveGenRankProbeResult | null,
+  invalidUrls?: ReadonlySet<string>
 ): ArtifactDetailPageData | null {
   const root = getWorkspaceRoot(cwd);
   const museumSnap = loadMuseumArtifactsSnapshot(root);
@@ -1188,9 +1202,10 @@ export function getArtifactDetailPageData(
   const verifiedSourceUrl = resolveSafeSourceQuestionUrl(rawSourceUrl, { isLiveVerified });
 
   const referenceDate = new Date();
-  const closedCount = closures.filter((rule) =>
+  const activeClosedRules = closures.filter((rule) =>
     isGalleryClosed(rule.gallery_name, closures, referenceDate)
-  ).length;
+  );
+  const closedCount = activeClosedRules.length;
   const excludedKeys = new Set(
     (excludedSnap?.excluded_entities ?? [])
       .filter((e) => e.category !== "museum")
@@ -1206,6 +1221,37 @@ export function getArtifactDetailPageData(
 
   const nmkGap =
     gapSnap?.museums.find((m) => m.museum_id === target.museum_id) ?? gapSnap?.museums[0];
+
+  const needsCheckQueue = loadNeedsCheckQueue(root);
+  const needsCheckIds = new Set(
+    needsCheckQueue.entries.filter((e) => e.needs_check).map((e) => e.artifact_id)
+  );
+  const eligiblePool = evaluateBaseEligiblePool({
+    artifacts: museumSnap.artifacts,
+    closures,
+    fieldMap,
+    needsCheckIds,
+    excludedKeys,
+    referenceDate,
+  });
+  const aiMentionedForCross = (excludedSnap?.excluded_entities ?? [])
+    .filter((e) => e.category !== "museum")
+    .map((e) => ({ name: e.canonical, mention_count: e.mention_count }));
+  const crossInsights = buildCrossAnalysisInsights({
+    aiMentionedItems: aiMentionedForCross,
+    basePool: eligiblePool,
+    closures,
+    referenceDate,
+    totalAiAnswersChecked: nmkGap?.total_ai_answers_checked ?? 0,
+    answersMentioningClosed: nmkGap?.answers_mentioning_closed_galleries ?? 0,
+  });
+  const thisGalleryRow = crossInsights.gallery_concentration.find((row) =>
+    matchesRequestedRoom(target.gallery_name, row.gallery_name)
+  );
+  const galleryAiMentionedCount = thisGalleryRow?.ai_mentioned_count ?? 0;
+  const galleryUnmentionedCount =
+    thisGalleryRow?.unmentioned_open_count ??
+    eligiblePool.filter((a) => matchesRequestedRoom(a.gallery_name, target.gallery_name)).length;
 
   const genrankMeta = buildGenRankSyncMetadata({
     liveProbe: liveProbe ?? null,
@@ -1289,17 +1335,34 @@ export function getArtifactDetailPageData(
     image_license_note: target.image_license_note,
     silhouette_url: silhouetteUrl,
     week_start: weekStart,
+    first_measured_week: firstMeasuredWeek,
     measured_week_count: measuredWeekCount,
     refresh_schedule_label: GENRANK_ATTRIBUTION.refreshScheduleLabel,
     closed_galleries_excluded_count: closedCount,
     ai_mentioned_artifacts_count: aiMentionedCount,
+    unmentioned_open_verified_count: crossInsights.unmentioned_open_verified_count,
+    unmentioned_share_percent: crossInsights.unmentioned_share_percent,
+    ai_mentioned_outside_target_rate_percent:
+      crossInsights.ai_mentioned_outside_target_rate_percent,
+    closed_gallery_omission_rate_percent: crossInsights.closed_gallery_omission_rate_percent,
+    gallery_ai_mentioned_count: galleryAiMentionedCount,
+    gallery_unmentioned_count: galleryUnmentionedCount,
+    closed_galleries_summary: activeClosedRules.map((rule) => ({
+      gallery_name: rule.gallery_name,
+      closed_until: rule.closed_until,
+      reason: rule.reason,
+    })),
     ai_mention_reason: aiMentionReason,
     genrank_meta: genrankMeta,
     adjacent_artifacts: adjacentArtifacts,
     metric_attribution: createMetricAttribution({
       measuredWeek: weekStart,
       sourceQuestionUrl: verifiedSourceUrl,
+      categoryUrl: liveProbe?.ok ? liveProbe.verified_category_urls[0] : null,
+      brandUrl: liveProbe?.ok ? liveProbe.verified_brand_urls[0] : null,
+      brandLabel: target.museum_name,
       isLiveVerified,
+      invalidUrls,
     }),
     attribution: createFooterAttributionSlot(weekStart),
   };
@@ -1310,7 +1373,14 @@ export async function getArtifactDetailPageDataHybrid(
   cwd?: string
 ): Promise<ArtifactDetailPageData | null> {
   const liveProbe = await probeGenRankLiveCached();
-  return getArtifactDetailPageData(artifactId, cwd, liveProbe);
+  const brokenUrls = liveProbe.ok
+    ? await detectBrokenGenRankUrls([
+        liveProbe.verified_question_urls[0],
+        liveProbe.verified_category_urls[0],
+        liveProbe.verified_brand_urls[0],
+      ])
+    : undefined;
+  return getArtifactDetailPageData(artifactId, cwd, liveProbe, brokenUrls);
 }
 
 /**
@@ -1503,7 +1573,8 @@ export function listAvailableGapWeeks(cwd?: string): string[] {
 export function getWeeklyGapReport(
   weekParam: string,
   cwd?: string,
-  liveProbe?: LiveGenRankProbeResult | null
+  liveProbe?: LiveGenRankProbeResult | null,
+  invalidUrls?: ReadonlySet<string>
 ):
   | { status: "ok"; data: WeeklyGapResponsePayload }
   | { status: "invalid_week"; message: string; available_weeks: string[] }
@@ -1681,7 +1752,11 @@ export function getWeeklyGapReport(
       metric_attribution: createMetricAttribution({
         measuredWeek: effectiveWeekStart,
         sourceQuestionUrl: verifiedPrimaryUrl,
+        categoryUrl: liveProbe?.ok ? liveProbe.verified_category_urls[0] : null,
+        brandUrl: liveProbe?.ok ? liveProbe.verified_brand_urls[0] : null,
+        brandLabel: museum.museum_name,
         isLiveVerified,
+        invalidUrls,
       }),
     };
   });
@@ -1705,14 +1780,15 @@ export function getMuseumWeeklyGapReport(
   museumSlug: string,
   weekParam: string,
   cwd?: string,
-  liveProbe?: LiveGenRankProbeResult | null
+  liveProbe?: LiveGenRankProbeResult | null,
+  invalidUrls?: ReadonlySet<string>
 ):
   | {
       status: "ok";
       data: WeeklyGapResponsePayload & { museum: WeeklyGapMuseumDetail };
     }
   | { status: "invalid_week" | "not_found"; message: string; available_weeks: string[] } {
-  const report = getWeeklyGapReport(weekParam, cwd, liveProbe);
+  const report = getWeeklyGapReport(weekParam, cwd, liveProbe, invalidUrls);
   if (report.status !== "ok") {
     return report;
   }
@@ -1767,7 +1843,14 @@ export async function getWeeklyGapReportHybrid(
   cwd?: string
 ) {
   const liveProbe = await probeGenRankLiveCached();
-  return getWeeklyGapReport(weekParam, cwd, liveProbe);
+  const brokenUrls = liveProbe.ok
+    ? await detectBrokenGenRankUrls([
+        liveProbe.verified_question_urls[0],
+        liveProbe.verified_category_urls[0],
+        liveProbe.verified_brand_urls[0],
+      ])
+    : undefined;
+  return getWeeklyGapReport(weekParam, cwd, liveProbe, brokenUrls);
 }
 
 export async function getMuseumWeeklyGapReportHybrid(
@@ -1776,6 +1859,13 @@ export async function getMuseumWeeklyGapReportHybrid(
   cwd?: string
 ) {
   const liveProbe = await probeGenRankLiveCached();
-  return getMuseumWeeklyGapReport(museumSlug, weekParam, cwd, liveProbe);
+  const brokenUrls = liveProbe.ok
+    ? await detectBrokenGenRankUrls([
+        liveProbe.verified_question_urls[0],
+        liveProbe.verified_category_urls[0],
+        liveProbe.verified_brand_urls[0],
+      ])
+    : undefined;
+  return getMuseumWeeklyGapReport(museumSlug, weekParam, cwd, liveProbe, brokenUrls);
 }
 

@@ -4,11 +4,9 @@ import { notFound } from "next/navigation";
 import { AnalysisSamplePreview } from "@/components/AnalysisSamplePreview";
 import { AttributionFooter } from "@/components/AttributionFooter";
 import { DataEvidenceBadge } from "@/components/DataEvidenceBadge";
+import { GapDetailTabs } from "@/components/GapDetailTabs";
 import { ThemeToggle } from "@/components/ThemeToggle";
-import {
-  GENRANK_ATTRIBUTION,
-  resolveSafeSourceQuestionUrl,
-} from "@/lib/attribution";
+import { GENRANK_ATTRIBUTION } from "@/lib/attribution";
 import {
   getMuseumWeeklyGapReportHybrid,
   listSampleOpenArtifacts,
@@ -65,8 +63,9 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
 
 /**
  * 박물관별·주별 고유 URL SSR 페이지 (/gap/[museum]/[week])
- * - 상단 GenRank API 하이브리드 동기화 배지 + '이 서비스가 아니면 알 수 없던 사실' 교차 분석 카드
- * - 전시실별 AI 언급 편중도 막대 비교 + 실제 선정 완료 예시 1건 프리뷰 토글
+ * - 상단 컴팩트 KPI 3열 스트립 (핵심 숫자에만 청자/테라코타 포인트 컬러 절제 적용)
+ * - 전시실별 AI 언급 편중도(테라코타/중립) vs 미언급 열린 후보(청자 비색) 시각 대비 막대
+ * - 하단 3개 상세 목록을 Segmented Control 탭으로 분리해 스크롤 피로도 최소화
  */
 export default async function MuseumWeeklyGapPage({ params }: PageProps) {
   const { museum, week } = await params;
@@ -83,15 +82,42 @@ export default async function MuseumWeeklyGapPage({ params }: PageProps) {
   const item = data.museum;
   const cross = item.cross_analysis;
   const sampleArtifacts = listSampleOpenArtifacts(4);
+  const totalUnmentionedInChart = Math.max(
+    1,
+    cross.gallery_concentration.reduce((sum, r) => sum + r.unmentioned_open_count, 0)
+  );
+  const closedGalleryNames = item.closed_galleries.map((g) => g.gallery_name).join(" · ");
+  const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://genrank2027.vercel.app";
+  const reportUrl = `${siteUrl}/gap/${encodeURIComponent(item.museum_id)}/${encodeURIComponent(data.week_start)}`;
+
+  const jsonLd = {
+    "@context": "https://schema.org",
+    "@type": "Article",
+    headline: `${item.museum_name} ${data.week_start} AI 답변 빈틈 리포트`,
+    url: reportUrl,
+    inLanguage: "ko",
+    dateModified: item.genrank_meta.last_synced_at,
+    description: `측정 주 ${data.week_start}(누적 ${data.measured_week_count}주) 기준 ${item.museum_name} AI 미언급 열린 유물 ${cross.unmentioned_open_verified_count}점(${cross.unmentioned_share_percent}%), 대표 구역 편중 ${cross.ai_mentioned_outside_target_rate_percent}%, 휴실 전시실 ${cross.closed_galleries_active_count}곳 안내 누락률 ${cross.closed_gallery_omission_rate_percent}%.`,
+    isBasedOn: {
+      "@type": "Dataset",
+      name: "GenRank.com AI 박물관 추천 답변 주간 데이터",
+      url: GENRANK_ATTRIBUTION.siteUrl,
+      temporalCoverage: `${data.first_measured_week}/${data.week_start}`,
+    },
+  };
 
   return (
     <main className="shell shell-wide">
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+      />
       <header className="floating-header">
-        <Link href="/" className="subtle-link">
+        <Link href="/" className="subtle-link subtle-link-accent">
           하나만 보고 나오기
         </Link>
         <div className="top-bar-actions">
-          <Link href={`/gaps/${data.week_start}`} className="subtle-link">
+          <Link href={`/gaps/${data.week_start}`} className="subtle-link subtle-link-accent">
             전체 박물관
           </Link>
           <ThemeToggle />
@@ -102,7 +128,7 @@ export default async function MuseumWeeklyGapPage({ params }: PageProps) {
         <div className="gap-page">
           <section className="gap-header">
             <p className="step-label num-tabular">
-              {item.museum_name} · 이번 주 빈틈 · 누적 {data.measured_week_count}주 측정
+              {item.museum_name} · 이번 주 빈틈 · 누적 {data.measured_week_count}주
             </p>
             <h1 className="headline">
               AI가 부른 유물과
@@ -113,193 +139,210 @@ export default async function MuseumWeeklyGapPage({ params }: PageProps) {
           </section>
 
           <section className="gap-summary-block" aria-labelledby="gap-insight-heading">
-            <h2 id="gap-insight-heading" className="gap-section-title">
-              데이터 교차 분석으로 확인한 이번 주 사실
-            </h2>
+            <div className="gap-block-header">
+              <h2 id="gap-insight-heading" className="gap-section-title">
+                이번 주 교차 분석 요약
+              </h2>
+              <span className="gap-block-caption num-tabular">
+                {item.metric_attribution.measuredWeekLabel}
+              </span>
+            </div>
 
-            <dl className="evidence-grid">
-              <div className="evidence-metric">
-                <dt className="evidence-metric-label">AI 언급 유물 중 열린 전시실 비율</dt>
-                <dd className="evidence-metric-value num-tabular">
-                  {cross.ai_mentioned_in_open_rate_percent}% ({cross.ai_mentioned_in_open_galleries}/
-                  {cross.ai_mentioned_total}종)
+            <dl className="kpi-strip" aria-label="핵심 지표 3종">
+              <div className="kpi-cell">
+                <dt className="kpi-label">AI 언급·열림</dt>
+                <dd className="kpi-value kpi-value-primary num-tabular">
+                  {cross.ai_mentioned_in_open_rate_percent}%
                 </dd>
-                <dd className="evidence-metric-note num-tabular">
-                  1차 열린 도자실({item.open_target_galleries.join("·")}) 소장은{" "}
-                  {cross.ai_mentioned_in_target_open_galleries}종(
-                  {cross.ai_mentioned_in_target_rate_percent}%)이며{" "}
-                  {cross.ai_mentioned_outside_target_rate_percent}%는 대표 포토존에 편중
+                <dd className="kpi-sub num-tabular">
+                  {cross.ai_mentioned_in_open_galleries}/{cross.ai_mentioned_total}종 · 편중{" "}
+                  {cross.ai_mentioned_outside_target_rate_percent}%
                 </dd>
               </div>
 
-              <div className="evidence-metric">
-                <dt className="evidence-metric-label">AI가 한 번도 말하지 않은 열린 유물</dt>
-                <dd className="evidence-metric-value num-tabular">
-                  {cross.unmentioned_open_verified_count}점 ({cross.unmentioned_share_percent}%)
+              <div className="kpi-cell">
+                <dt className="kpi-label">미언급 열린 유물</dt>
+                <dd className="kpi-value kpi-value-primary num-tabular">
+                  {cross.unmentioned_open_verified_count}점
                 </dd>
-                <dd className="evidence-metric-note num-tabular">
-                  14일 현장 확인을 통과한 미언급 열린 전시실 후보
+                <dd className="kpi-sub num-tabular">
+                  전체 후보의 {cross.unmentioned_share_percent}%
                 </dd>
               </div>
 
-              <div className="evidence-metric">
-                <dt className="evidence-metric-label">휴실 전시실 안내 누락률</dt>
-                <dd className="evidence-metric-value num-tabular">
+              <div className="kpi-cell">
+                <dt className="kpi-label">휴실 안내 누락률</dt>
+                <dd
+                  className={
+                    cross.closed_gallery_omission_rate_percent > 0
+                      ? "kpi-value kpi-value-status num-tabular"
+                      : "kpi-value kpi-value-primary num-tabular"
+                  }
+                >
                   {cross.closed_gallery_omission_rate_percent}%
                 </dd>
-                <dd className="evidence-metric-note num-tabular">
-                  닫힌 전시실 {cross.closed_galleries_active_count}곳 · AI 답변{" "}
-                  {cross.total_ai_answers_checked}편 중 {cross.answers_mentioning_closed_count}편만
-                  안내
+                <dd className="kpi-sub num-tabular">
+                  휴실 {cross.closed_galleries_active_count}곳 ·{" "}
+                  {cross.answers_mentioning_closed_count}/{cross.total_ai_answers_checked}편
                 </dd>
               </div>
             </dl>
 
             <div className="concentration-block">
-              <h3 className="gap-section-title">전시실별 AI 언급 편중도 vs 미언급 열린 후보</h3>
+              <div className="concentration-header">
+                <h3 className="gap-section-title">전시실별 AI 언급 편중도</h3>
+                <div className="chart-legend" aria-label="막대 색상 범례">
+                  <span className="chart-legend-item">
+                    <span className="legend-swatch legend-swatch-status" aria-hidden="true" />
+                    대표 구역 편중
+                  </span>
+                  <span className="chart-legend-item">
+                    <span className="legend-swatch legend-swatch-primary" aria-hidden="true" />
+                    미언급 열린 후보
+                  </span>
+                </div>
+              </div>
+
               <ul className="concentration-list">
-                {cross.gallery_concentration.map((row) => (
-                  <li key={row.gallery_name} className="concentration-row">
-                    <div className="gap-list-row">
-                      <span className="gap-item-name">
-                        {row.gallery_name}
-                        {row.is_phase1_target ? " (1차 열린 대상)" : ""}
-                      </span>
-                      <span className="gap-item-meta num-tabular">
-                        AI 언급 {row.ai_mentioned_count}종 ({row.ai_mention_share_percent}%)
-                        {row.unmentioned_open_count > 0
-                          ? ` · 미언급 열린 후보 ${row.unmentioned_open_count}점`
-                          : ""}
-                      </span>
-                    </div>
-                    <div className="concentration-bar-track" aria-hidden="true">
-                      <div
-                        className="concentration-bar-fill"
-                        style={{ width: `${Math.max(row.ai_mention_share_percent, 4)}%` }}
-                      />
-                    </div>
-                  </li>
-                ))}
+                {cross.gallery_concentration.map((row) => {
+                  const aiBarWidth = Math.max(row.ai_mention_share_percent, 4);
+                  const unmentionedPercent =
+                    row.unmentioned_open_count > 0
+                      ? Math.max(
+                          Math.round(
+                            (row.unmentioned_open_count / totalUnmentionedInChart) * 100
+                          ),
+                          8
+                        )
+                      : 0;
+                  const isConcentratedOutside = !row.is_phase1_target;
+
+                  return (
+                    <li key={row.gallery_name} className="concentration-row">
+                      <div className="concentration-row-head">
+                        <span className="concentration-gallery-name">
+                          {row.is_phase1_target ? (
+                            <span
+                              className="status-dot status-dot-open"
+                              aria-hidden="true"
+                            />
+                          ) : (
+                            <span
+                              className="status-dot status-dot-warn"
+                              aria-hidden="true"
+                            />
+                          )}
+                          <span>{row.gallery_name}</span>
+                        </span>
+                        <span className="concentration-metrics num-tabular">
+                          <span
+                            className={
+                              isConcentratedOutside
+                                ? "metric-status-text"
+                                : "metric-muted-text"
+                            }
+                          >
+                            AI {row.ai_mention_share_percent}%
+                          </span>
+                          {row.unmentioned_open_count > 0 ? (
+                            <>
+                              <span aria-hidden="true"> · </span>
+                              <span className="metric-primary-text">
+                                후보 {row.unmentioned_open_count}점
+                              </span>
+                            </>
+                          ) : null}
+                        </span>
+                      </div>
+
+                      <div className="concentration-bars" aria-hidden="true">
+                        <div className="concentration-bar-track">
+                          <div
+                            className={
+                              isConcentratedOutside
+                                ? "concentration-bar-fill concentration-bar-status"
+                                : "concentration-bar-fill concentration-bar-neutral"
+                            }
+                            style={{ width: `${aiBarWidth}%` }}
+                          />
+                        </div>
+                        {row.unmentioned_open_count > 0 ? (
+                          <div className="concentration-bar-track">
+                            <div
+                              className="concentration-bar-fill concentration-bar-primary"
+                              style={{ width: `${unmentionedPercent}%` }}
+                            />
+                          </div>
+                        ) : null}
+                      </div>
+                    </li>
+                  );
+                })}
               </ul>
             </div>
 
+            <dl className="evidence-basis-list" aria-label="측정 주 비교 및 제외 사유 근거">
+              <div className="evidence-basis-row">
+                <dt className="evidence-basis-label">측정 주 비교</dt>
+                <dd className="evidence-basis-value num-tabular">
+                  최초 기준 {data.first_measured_week} → 현재 {data.week_start} (누적{" "}
+                  {data.measured_week_count}주 · {item.genrank_meta.api_domain} API{" "}
+                  {item.genrank_meta.source_mode === "live-api" ? "캐시 연동" : "스냅샷 폴백"})
+                </dd>
+              </div>
+              <div className="evidence-basis-row">
+                <dt className="evidence-basis-label">닫힌 전시실 제외 사유</dt>
+                <dd className="evidence-basis-value num-tabular">
+                  {closedGalleryNames} ({cross.closed_galleries_active_count}곳) — 상설전시실
+                  개편·일부 휴실 중 AI 안내 {cross.answers_mentioning_closed_count}/
+                  {cross.total_ai_answers_checked}편 누락 방지를 위해 자동 제외
+                </dd>
+              </div>
+            </dl>
+
             <p className="gap-metric-credit">
-              <span className="num-tabular">{item.metric_attribution.measuredWeekLabel}</span>
-              <span aria-hidden="true">{GENRANK_ATTRIBUTION.separator}</span>
               <span>{item.metric_attribution.refreshScheduleLabel}</span>
-              <span aria-hidden="true">{GENRANK_ATTRIBUTION.separator}</span>
-              {item.metric_attribution.hasVerifiedSourceUrl &&
-              item.metric_attribution.sourceQuestionUrl ? (
-                <a
-                  href={item.metric_attribution.sourceQuestionUrl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="gap-inline-link"
-                >
-                  {item.metric_attribution.sourceLinkLabel}
-                </a>
-              ) : (
-                <span>{item.metric_attribution.sourceFallbackNote}</span>
-              )}
+              {item.metric_attribution.referenceLinks.map((refLink) => (
+                <span key={refLink.url} className="gap-credit-item">
+                  <span aria-hidden="true">{GENRANK_ATTRIBUTION.separator}</span>
+                  <a
+                    href={refLink.url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="gap-inline-link"
+                  >
+                    {refLink.label}
+                  </a>
+                </span>
+              ))}
+              {!item.metric_attribution.hasVerifiedSourceUrl ? (
+                <>
+                  <span aria-hidden="true">{GENRANK_ATTRIBUTION.separator}</span>
+                  <span>{item.metric_attribution.sourceFallbackNote}</span>
+                </>
+              ) : null}
             </p>
           </section>
+
+          <GapDetailTabs
+            measuredWeekLabel={item.metric_attribution.measuredWeekLabel}
+            aiMentionedArtifacts={item.ai_mentioned_artifacts}
+            closedGalleries={item.closed_galleries}
+            openTargetGalleries={item.open_target_galleries}
+            eligibleUnmentionedCount={item.eligible_unmentioned_count}
+            sampleArtifacts={sampleArtifacts}
+          />
 
           <AnalysisSamplePreview
             sample={item.featured_analysis_sample}
             weekStart={data.week_start}
           />
 
-          <div className="gap-columns">
-            <section className="gap-section" aria-labelledby="ai-mentioned-heading">
-              <h2 id="ai-mentioned-heading" className="gap-section-title">
-                AI 답변에 나온 유물 (후보에서 제외)
-              </h2>
-              <ul className="gap-list">
-                {item.ai_mentioned_artifacts.map((artifact) => {
-                  const verifiedUrl = resolveSafeSourceQuestionUrl(
-                    artifact.source_question_urls[0]
-                  );
-                  return (
-                    <li key={artifact.name} className="gap-list-item">
-                      <div className="gap-list-row">
-                        <span className="gap-item-name">{artifact.name}</span>
-                        <span className="gap-item-meta num-tabular">
-                          {artifact.mention_count}회 · {item.metric_attribution.measuredWeekLabel}
-                        </span>
-                      </div>
-                      {verifiedUrl ? (
-                        <a
-                          href={verifiedUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="gap-source-link"
-                        >
-                          {GENRANK_ATTRIBUTION.sourceLinkLabel}
-                        </a>
-                      ) : (
-                        <p className="gap-item-note">
-                          {GENRANK_ATTRIBUTION.footerLabel} · 상세 질문 경로 갱신 시 연결
-                        </p>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
-            </section>
-
-            <section className="gap-section" aria-labelledby="closed-galleries-heading">
-              <h2 id="closed-galleries-heading" className="gap-section-title">
-                현재 닫힌 전시실 (자동 제외 대상)
-              </h2>
-              <ul className="gap-list">
-                {item.closed_galleries.map((gallery) => (
-                  <li key={gallery.gallery_name} className="gap-list-item">
-                    <div className="gap-list-row">
-                      <span className="gap-item-name">{gallery.gallery_name}</span>
-                      <span className="gap-item-meta num-tabular">
-                        {gallery.closed_until}까지 · AI 안내{" "}
-                        {gallery.mentioned_in_ai_answers ? "있음" : "없음"}
-                      </span>
-                    </div>
-                    <p className="gap-item-note">{gallery.reason}</p>
-                  </li>
-                ))}
-              </ul>
-            </section>
+          <div className="gap-cta-block">
+            <Link href="/" className="btn-primary btn-link">
+              오늘의 한 점 보러 가기
+            </Link>
           </div>
-
-          <section className="gap-section" aria-labelledby="open-galleries-heading">
-            <h2 id="open-galleries-heading" className="gap-section-title">
-              지금 열려 있는 1차 대상 전시실
-            </h2>
-            <p className="gap-open-copy">
-              {item.open_target_galleries.join(" · ")}에서 AI가 말하지 않은 현장 확인 유물{" "}
-              <strong className="num-tabular">{item.eligible_unmentioned_count}점</strong>을 바로
-              찾아볼 수 있습니다.
-            </p>
-            {sampleArtifacts.length > 0 ? (
-              <ul className="gap-sample-grid" aria-label="열린 전시실 주요 미언급 소장품 상세 링크">
-                {sampleArtifacts.map((sample) => (
-                  <li key={sample.id}>
-                    <Link
-                      href={`/artifact/${encodeURIComponent(sample.id)}`}
-                      className="gap-sample-link"
-                    >
-                      <span className="gap-item-name">{sample.title}</span>
-                      <span className="gap-item-meta">
-                        {sample.gallery_name} · {sample.era}
-                      </span>
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-            <div className="action-stack">
-              <Link href="/" className="btn-primary btn-link">
-                오늘의 한 점 보러 가기
-              </Link>
-            </div>
-          </section>
         </div>
       </div>
 

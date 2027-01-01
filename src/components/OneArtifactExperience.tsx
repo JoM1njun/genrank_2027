@@ -227,20 +227,37 @@ export function OneArtifactExperience({
           cache: "no-store",
           signal: controller.signal,
         });
+
+        let json: (DrawSuccessPayload | DrawShortagePayload) | null = null;
+        try {
+          json = (await res.json()) as DrawSuccessPayload | DrawShortagePayload;
+        } catch {
+          json = null;
+        }
+
+        if (json && typeof json.ok === "boolean") {
+          if (json.ok) {
+            setDrawData(json);
+            setShortageData(null);
+            setStep("discover");
+            return;
+          }
+          // 404/503 구조화 부족 응답(휴실·전체 소진·스냅샷 불가)은 완화 옵션과 함께 안내한다
+          if (Array.isArray(json.relaxation_options)) {
+            setDrawData(null);
+            setShortageData(json);
+            setStep("discover");
+            if (json.code === "SNAPSHOT_UNAVAILABLE") {
+              setDrawError(json.message);
+            }
+            return;
+          }
+        }
+
         if (!res.ok) {
           throw new Error(`HTTP ${res.status}`);
         }
-        const json = (await res.json()) as DrawSuccessPayload | DrawShortagePayload;
-
-        if (json.ok) {
-          setDrawData(json);
-          setShortageData(null);
-          setStep("discover");
-        } else {
-          setDrawData(null);
-          setShortageData(json);
-          setStep("discover");
-        }
+        throw new Error("INVALID_DRAW_RESPONSE");
       } catch (err) {
         const isAbort = err instanceof DOMException && err.name === "AbortError";
         setDrawError(
@@ -400,7 +417,7 @@ export function OneArtifactExperience({
         <span className="step-label">{headerTitle}</span>
         <div className="top-bar-actions">
           {step === "discover" ? (
-            <Link href={gapReportHref} className="subtle-link">
+            <Link href={gapReportHref} className="subtle-link subtle-link-accent">
               이번 주 빈틈
             </Link>
           ) : step === "facedown" ? (
@@ -433,6 +450,14 @@ export function OneArtifactExperience({
               "선택한 조건으로 새 후보를 불러오는 중 응답이 평소보다 느립니다."
             }
             onRetry={() => void fetchDraw()}
+            alternateAction={
+              selectedRoom !== "all"
+                ? {
+                    label: "열린 전시실 전체",
+                    onClick: () => handleChangeRoom("all"),
+                  }
+                : undefined
+            }
             onFallback={() => setTrialOpen(true)}
           />
         ) : null}
@@ -441,11 +466,23 @@ export function OneArtifactExperience({
           <SlowLoadingNotice
             isSlow={drawSlow}
             onCancelRetry={() => void fetchDraw()}
+            onAlternateRoom={
+              selectedRoom !== "all" ? () => handleChangeRoom("all") : undefined
+            }
+            onFallbackTrial={() => setTrialOpen(true)}
           />
-        ) : drawError && !drawData ? (
+        ) : drawError && !drawData && !shortageData ? (
           <ApiErrorNotice
             message={drawError}
             onRetry={() => void fetchDraw()}
+            alternateRoomAction={
+              selectedRoom !== "all"
+                ? {
+                    label: "열린 전시실 전체에서 고르기",
+                    onClick: () => handleChangeRoom("all"),
+                  }
+                : undefined
+            }
             secondaryAction={{
               label: "지금 여기서 1분 해 보기",
               onClick: () => setTrialOpen(true),
@@ -474,6 +511,7 @@ export function OneArtifactExperience({
                   message={shortageData.message}
                   relaxationOptions={shortageData.relaxation_options}
                   onSelectRelaxation={handleSelectRelaxation}
+                  onRetry={() => void fetchDraw()}
                   gapReportHref={gapReportHref}
                 />
               ) : (
@@ -481,6 +519,14 @@ export function OneArtifactExperience({
                   key="empty-error"
                   message="전시실 후보를 찾을 수 없습니다."
                   onRetry={() => void fetchDraw()}
+                  alternateRoomAction={
+                    selectedRoom !== "all"
+                      ? {
+                          label: "열린 전시실 전체에서 고르기",
+                          onClick: () => handleChangeRoom("all"),
+                        }
+                      : undefined
+                  }
                   secondaryAction={{
                     label: "지금 여기서 1분 해 보기",
                     onClick: () => setTrialOpen(true),

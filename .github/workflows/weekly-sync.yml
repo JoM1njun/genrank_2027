@@ -110,8 +110,10 @@ jobs:
           fi
           node --experimental-strip-types scripts/build-silhouettes.ts $ARGS
 
-      - name: Run TypeScript typecheck
-        run: npm run typecheck
+      - name: Run TypeScript typecheck and production build
+        run: |
+          npm run typecheck
+          npm run build
 
       - name: Write weekly snapshot summary
         run: |
@@ -137,11 +139,12 @@ jobs:
         with:
           name: weekly-snapshots-${{ github.run_number }}
           retention-days: 30
+          if-no-files-found: warn
           path: |
             data/snapshots/excluded_entities.json
             data/snapshots/genrank-weekly-gaps*.json
             data/snapshots/nmk-artifacts.json
-            data/snapshots/mmca-collections.json
+            data/snapshots/mmca-collection.json
             data/snapshots/mmca-exhibitions.json
             data/snapshots/public-museums.json
             !data/snapshots/*.local.json

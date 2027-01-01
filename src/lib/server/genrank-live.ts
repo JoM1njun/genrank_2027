@@ -1,16 +1,20 @@
 /**
- * 서버 전용 하이브리드 GenRank.com API v2 클라이언트 (주간/revalidate 캐시 + 스냅샷 폴백)
+ * 서버 전용 GenRank.com 하이브리드 캐시·스냅샷 폴백 오케스트레이터
  *
- * 설계 원칙:
- * - 모든 호출은 서버 전용(Route Handlers / Server Components)에서만 수행한다.
- * - GENRANK_API_KEY 및 GENRANK_BASE_URL은 절대 클라이언트 응답이나 로그에 노출하지 않는다.
- * - 무료 쿼터(분 10 / 일 100 / 월 1,000) 보호를 위해 주간 키 + 1시간(3600s) 캐시 및
- *   실패 시 5분 네거티브 캐시를 두고, 실패/타임아웃/키 미설정 시 즉시 로컬 스냅샷으로 폴백한다.
+ * 역할 분리:
+ * - 직접 HTTP 호출 경로: src/lib/server/genrank-client.ts (https://www.genrank.com/api/v2/*)
+ * - 캐시/폴백/메타데이터 정리: 본 모듈 (주간 키 + 1시간 캐시 + 실패 시 5분 네거티브 캐시 + 스냅샷 폴백)
+ *
+ * 보안 원칙:
+ * - GENRANK_API_KEY 및 민감 헤더는 절대 응답·메타데이터·로그에 포함하지 않는다.
+ * - 유물명 스포일러는 응답 메타데이터에 포함하지 않는다.
  */
 
 import {
   GENRANK_ATTRIBUTION,
+  GENRANK_DETAIL_HUB_URLS,
   getMeasurementWeekStart,
+  resolveSafeGenRankUrl,
   resolveSafeSourceQuestionUrl,
 } from "../attribution.ts";
 import {
@@ -18,11 +22,30 @@ import {
   normalizeEntityKey,
   resolveCanonicalEntity,
 } from "./entity-normalizer.ts";
+import {
+  GENRANK_API_BASE_URL,
+  GENRANK_API_DOMAIN,
+  GENRANK_API_PATHS,
+  fetchGenRankCategories,
+  fetchGenRankCategoryQuestions,
+  fetchGenRankQuestionResults,
+  readGenRankServerCredentials,
+} from "./genrank-client.ts";
+
+export type GenRankFallbackReason =
+  | "env_unconfigured"
+  | "http_4xx"
+  | "http_5xx"
+  | "network_or_timeout"
+  | null;
 
 export interface GenRankSyncMetadata {
   source_mode: "live-api" | "snapshot-fallback";
   source_mode_label: string;
+  api_domain: string;
+  api_endpoints: readonly string[];
   api_endpoints_label: string;
+  fallback_reason: GenRankFallbackReason;
   week_start: string;
   total_categories_count: number;
   total_questions_count: number;
@@ -33,7 +56,25 @@ export interface GenRankSyncMetadata {
   revalidate_seconds: number;
   stale_header: string | null;
   live_verified_urls: string[];
+  live_verified_category_urls: string[];
+  live_verified_brand_urls: string[];
   live_mentioned_canonicals: string[];
+}
+
+/**
+ * API 응답 상단에 첨부하는 경량 동기화 요약 (스포일러·시크릿 0건)
+ */
+export interface PublicSyncMetaSummary {
+  source_mode: "live-api" | "snapshot-fallback";
+  source_mode_label: string;
+  api_domain: string;
+  api_endpoints: readonly string[];
+  week_start: string;
+  last_synced_at: string;
+  next_refresh_date: string;
+  days_until_next_refresh: number;
+  revalidate_seconds: number;
+  fallback_reason: GenRankFallbackReason;
 }
 
 interface CachedLiveProbe {
@@ -49,23 +90,26 @@ export interface LiveGenRankProbeResult {
   total_questions_count: number;
   mentioned_canonicals: string[];
   verified_question_urls: string[];
+  verified_category_urls: string[];
+  verified_brand_urls: string[];
   fetched_at: string;
   stale_header: string | null;
-  fallback_reason: string | null;
+  fallback_reason: GenRankFallbackReason;
 }
 
 const REVALIDATE_SECONDS = 3600; // 1시간 캐시
 const SUCCESS_CACHE_TTL_MS = REVALIDATE_SECONDS * 1000;
 const FAILURE_CACHE_TTL_MS = 5 * 60 * 1000; // 실패 시 5분 네거티브 캐시로 쿼터/지연 보호
 const LIVE_TIMEOUT_MS = 2800;
-const MUSEUM_CATEGORY_PATTERN = /박물관|미술관|전시|문화|관광|여행|museum|gallery|art|culture|travel/i;
+const MUSEUM_CATEGORY_PATTERN =
+  /박물관|미술관|전시|문화|관광|여행|museum|gallery|art|culture|travel/i;
 
 let memoryCache: CachedLiveProbe | null = null;
 let inFlightPromise: Promise<LiveGenRankProbeResult> | null = null;
 
 function assertServerOnly(): void {
   if (typeof window !== "undefined") {
-    throw new Error("genrank-live client can only run on the server.");
+    throw new Error("genrank-live orchestrator can only run on the server.");
   }
 }
 
@@ -76,7 +120,6 @@ export function computeNextMondayRefresh(referenceDate: Date = new Date()): {
   next_refresh_date: string;
   days_until_next_refresh: number;
 } {
-  // KST (+09:00) 기준으로 날짜 경계를 계산
   const kstMs = referenceDate.getTime() + 9 * 60 * 60 * 1000;
   const kstDate = new Date(kstMs);
   const year = kstDate.getUTCFullYear();
@@ -84,7 +127,6 @@ export function computeNextMondayRefresh(referenceDate: Date = new Date()): {
   const day = kstDate.getUTCDate();
   const dayOfWeek = kstDate.getUTCDay(); // 0=Sun, 1=Mon, ..., 6=Sat
 
-  // 월요일(1)까지 남은 일수: 월요일이면 다음 주 월요일까지 7일(또는 당일 갱신 완료 후 다음 주기)
   const daysUntilNextMonday = dayOfWeek === 1 ? 7 : (8 - dayOfWeek) % 7;
   const targetUtc = new Date(Date.UTC(year, month, day + daysUntilNextMonday));
   const yyyy = targetUtc.getUTCFullYear();
@@ -201,57 +243,16 @@ function extractCanonicalsFromUnknown(payload: unknown): string[] {
   return Array.from(found);
 }
 
-async function fetchGenRankJson(
-  url: string,
-  apiKey: string,
-  options?: { method?: "GET" | "POST"; body?: unknown }
-): Promise<{ ok: boolean; status: number; data: unknown; staleHeader: string | null }> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), LIVE_TIMEOUT_MS);
-
-  try {
-    const method = options?.method ?? "GET";
-    const headers: Record<string, string> = {
-      Accept: "application/json",
-      Authorization: `Bearer ${apiKey}`,
-      "X-API-Key": apiKey,
-    };
-    let body: string | undefined;
-    if (method === "POST" && options?.body !== undefined) {
-      headers["Content-Type"] = "application/json";
-      body = JSON.stringify(options.body);
-    }
-
-    const res = await fetch(url, {
-      method,
-      headers,
-      body,
-      signal: controller.signal,
-      next: { revalidate: REVALIDATE_SECONDS },
-    });
-
-    const staleHeader = res.headers.get("x-genrank-stale");
-    if (!res.ok) {
-      return { ok: false, status: res.status, data: null, staleHeader };
-    }
-
-    const text = await res.text();
-    const data = text.trim().length > 0 ? (JSON.parse(text) as unknown) : null;
-    return { ok: true, status: res.status, data, staleHeader };
-  } catch {
-    return { ok: false, status: 0, data: null, staleHeader: null };
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-async function runLiveProbe(): Promise<LiveGenRankProbeResult> {
+/**
+ * 라이브 GenRank.com API v2 호출 실행 경로
+ * (https://www.genrank.com/api/v2/categories -> /questions -> /results)
+ */
+async function runLiveApiFetch(): Promise<LiveGenRankProbeResult> {
   assertServerOnly();
   const nowIso = new Date().toISOString();
-  const baseUrl = process.env.GENRANK_BASE_URL?.trim().replace(/\/+$/, "");
-  const apiKey = process.env.GENRANK_API_KEY?.trim();
+  const creds = readGenRankServerCredentials();
 
-  if (!baseUrl || !apiKey) {
+  if (!creds.configured || !creds.apiKey) {
     return {
       ok: false,
       week_start: null,
@@ -259,14 +260,23 @@ async function runLiveProbe(): Promise<LiveGenRankProbeResult> {
       total_questions_count: 0,
       mentioned_canonicals: [],
       verified_question_urls: [],
+      verified_category_urls: [],
+      verified_brand_urls: [],
       fetched_at: nowIso,
       stale_header: null,
       fallback_reason: "env_unconfigured",
     };
   }
 
-  // 1) GET /categories (revalidate 1시간 캐시)
-  const catRes = await fetchGenRankJson(`${baseUrl}/categories`, apiKey);
+  const clientOpts = {
+    apiKey: creds.apiKey,
+    baseUrl: creds.baseUrl,
+    timeoutMs: LIVE_TIMEOUT_MS,
+    revalidateSeconds: REVALIDATE_SECONDS,
+  };
+
+  // 1) GET https://www.genrank.com/api/v2/categories
+  const catRes = await fetchGenRankCategories(clientOpts);
   if (!catRes.ok || !catRes.data) {
     return {
       ok: false,
@@ -275,9 +285,11 @@ async function runLiveProbe(): Promise<LiveGenRankProbeResult> {
       total_questions_count: 0,
       mentioned_canonicals: [],
       verified_question_urls: [],
+      verified_category_urls: [],
+      verified_brand_urls: [],
       fetched_at: nowIso,
       stale_header: catRes.staleHeader,
-      fallback_reason: catRes.status > 0 ? `http_${catRes.status}` : "network_or_timeout",
+      fallback_reason: catRes.errorKind === "none" ? "network_or_timeout" : catRes.errorKind,
     };
   }
 
@@ -299,17 +311,25 @@ async function runLiveProbe(): Promise<LiveGenRankProbeResult> {
   let staleHeader = catRes.staleHeader;
   const questionIds: string[] = [];
   const verifiedUrls = new Set<string>();
+  const verifiedCategoryUrls = new Set<string>();
+  const verifiedBrandUrls = new Set<string>();
   const mentionedCanonicals = new Set<string>();
 
-  // 2) GET /categories/{key}/questions
+  // 2) GET https://www.genrank.com/api/v2/categories/{key}/questions
   for (const cat of targetCategories) {
     const key = String(cat.key ?? cat.slug ?? cat.id ?? "").trim();
     if (!key) continue;
 
-    const qRes = await fetchGenRankJson(
-      `${baseUrl}/categories/${encodeURIComponent(key)}/questions`,
-      apiKey
-    );
+    const rawCatUrl =
+      (typeof cat.url === "string" && cat.url) ||
+      (typeof cat.page_url === "string" && cat.page_url) ||
+      GENRANK_DETAIL_HUB_URLS.categoryDetail(key);
+    const safeCatUrl = resolveSafeGenRankUrl(rawCatUrl, { isLiveVerified: true });
+    if (safeCatUrl) {
+      verifiedCategoryUrls.add(safeCatUrl);
+    }
+
+    const qRes = await fetchGenRankCategoryQuestions(key, clientOpts);
     if (!qRes.ok || !qRes.data) continue;
 
     if (qRes.staleHeader && !staleHeader) {
@@ -341,12 +361,9 @@ async function runLiveProbe(): Promise<LiveGenRankProbeResult> {
     }
   }
 
-  // 3) POST /questions/results (최대 20개 일괄 조회로 언급 엔티티 교차 보강)
+  // 3) POST https://www.genrank.com/api/v2/questions/results
   if (questionIds.length > 0) {
-    const rRes = await fetchGenRankJson(`${baseUrl}/questions/results`, apiKey, {
-      method: "POST",
-      body: { question_ids: questionIds.slice(0, 20) },
-    });
+    const rRes = await fetchGenRankQuestionResults(questionIds, clientOpts);
     if (rRes.ok && rRes.data) {
       if (rRes.staleHeader && !staleHeader) {
         staleHeader = rRes.staleHeader;
@@ -356,6 +373,13 @@ async function runLiveProbe(): Promise<LiveGenRankProbeResult> {
       }
       for (const canonical of extractCanonicalsFromUnknown(rRes.data)) {
         mentionedCanonicals.add(canonical);
+      }
+      const brandCandidateUrl = resolveSafeGenRankUrl(
+        GENRANK_DETAIL_HUB_URLS.brandDetail("국립중앙박물관"),
+        { isLiveVerified: true }
+      );
+      if (brandCandidateUrl) {
+        verifiedBrandUrls.add(brandCandidateUrl);
       }
     }
   }
@@ -367,6 +391,8 @@ async function runLiveProbe(): Promise<LiveGenRankProbeResult> {
     total_questions_count: totalQuestionsCount,
     mentioned_canonicals: Array.from(mentionedCanonicals),
     verified_question_urls: Array.from(verifiedUrls),
+    verified_category_urls: Array.from(verifiedCategoryUrls),
+    verified_brand_urls: Array.from(verifiedBrandUrls),
     fetched_at: nowIso,
     stale_header: staleHeader,
     fallback_reason: null,
@@ -376,7 +402,8 @@ async function runLiveProbe(): Promise<LiveGenRankProbeResult> {
 /**
  * 주간 키 + 1시간 캐시 기반 하이브리드 GenRank API 조회
  * - 동일 주/TTL 내에서는 메모리 캐시를 재사용해 응답 지연과 무료 쿼터 소모를 방지한다.
- * - API 장애·타임아웃·오프라인 환경에서는 예외를 던지지 않고 ok: false를 반환해 스냅샷 폴백으로 안전하게 전환한다.
+ * - API 장애·타임아웃·키 미설정 환경에서는 예외를 던지지 않고 ok: false를 반환해
+ *   로컬 주간 스냅샷 폴백 경로로 안전하게 전환한다.
  */
 export async function probeGenRankLiveCached(
   referenceDate: Date = new Date()
@@ -390,7 +417,7 @@ export async function probeGenRankLiveCached(
   }
 
   if (!inFlightPromise) {
-    inFlightPromise = runLiveProbe()
+    inFlightPromise = runLiveApiFetch()
       .then((result) => {
         memoryCache = {
           cacheKey: weekKey,
@@ -407,6 +434,9 @@ export async function probeGenRankLiveCached(
   return inFlightPromise;
 }
 
+/**
+ * 라이브 API 결과와 로컬 스냅샷 메타데이터를 통합해 스포일러·시크릿 없는 동기화 메타를 생성한다.
+ */
 export function buildGenRankSyncMetadata(params: {
   liveProbe: LiveGenRankProbeResult | null;
   snapshotWeekStart: string;
@@ -435,7 +465,10 @@ export function buildGenRankSyncMetadata(params: {
     source_mode_label: isLive
       ? "GenRank API 캐시 연동 (실시간)"
       : "GenRank 주간 스냅샷 폴백",
+    api_domain: GENRANK_API_DOMAIN,
+    api_endpoints: GENRANK_API_PATHS,
     api_endpoints_label: "GenRank API v2 (/categories · /questions · /results)",
+    fallback_reason: isLive ? null : (params.liveProbe?.fallback_reason ?? "env_unconfigured"),
     week_start: effectiveWeekStart,
     total_categories_count: isLive ? (params.liveProbe?.total_categories_count ?? 0) : 0,
     total_questions_count: effectiveQuestionsCount,
@@ -449,11 +482,34 @@ export function buildGenRankSyncMetadata(params: {
     revalidate_seconds: REVALIDATE_SECONDS,
     stale_header: isLive ? (params.liveProbe?.stale_header ?? null) : null,
     live_verified_urls: isLive ? (params.liveProbe?.verified_question_urls ?? []) : [],
+    live_verified_category_urls: isLive ? (params.liveProbe?.verified_category_urls ?? []) : [],
+    live_verified_brand_urls: isLive ? (params.liveProbe?.verified_brand_urls ?? []) : [],
     live_mentioned_canonicals: isLive ? (params.liveProbe?.mentioned_canonicals ?? []) : [],
   };
 }
 
+/**
+ * 스포일러(live_mentioned_canonicals)와 내부 키를 제거한 API 응답용 동기화 메타 요약
+ */
+export function toPublicSyncMetaSummary(meta: GenRankSyncMetadata): PublicSyncMetaSummary {
+  return {
+    source_mode: meta.source_mode,
+    source_mode_label: meta.source_mode_label,
+    api_domain: meta.api_domain,
+    api_endpoints: meta.api_endpoints,
+    week_start: meta.week_start,
+    last_synced_at: meta.last_synced_at,
+    next_refresh_date: meta.next_refresh_date,
+    days_until_next_refresh: meta.days_until_next_refresh,
+    revalidate_seconds: meta.revalidate_seconds,
+    fallback_reason: meta.fallback_reason,
+  };
+}
+
 export const GENRANK_LIVE_DEFAULTS = {
+  apiBaseUrl: GENRANK_API_BASE_URL,
+  apiDomain: GENRANK_API_DOMAIN,
+  apiPaths: GENRANK_API_PATHS,
   revalidateSeconds: REVALIDATE_SECONDS,
   siteUrl: GENRANK_ATTRIBUTION.siteUrl,
 } as const;

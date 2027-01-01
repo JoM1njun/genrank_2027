@@ -44,10 +44,9 @@ export function StepOneArtifact({
   onOpenMissingDialog,
   onOpenOneMinuteTrial,
 }: StepOneArtifactProps) {
-  const { evidence } = artifact;
-  const openGalleryNames = evidence.open_galleries
-    .map((g) => g.gallery_name)
-    .join("·");
+  const roomLocationLabel = artifact.room_label
+    .replace(/\s*·\s*지금 열림\s*$/, "")
+    .trim();
 
   return (
     <motion.section
@@ -59,14 +58,6 @@ export function StepOneArtifact({
       className="screen-content discover-grid"
       aria-labelledby="step-one-heading"
     >
-      <p className="sr-only">
-        설치와 로그인 없이 GenRank AI 추천 답변에서 빠진 국립중앙박물관 열린 전시실(
-        {openGalleryNames}) 유물 한 점을 그림자로 찾아 휴대폰을 엎어 둔 채 바라보는 모바일
-        웹앱입니다. 측정 주 {evidence.week_start} 기준 닫힌 전시실{" "}
-        {evidence.closed_galleries_excluded_count}곳을 제외하고 AI 미언급 후보{" "}
-        {evidence.ai_unmentioned_candidates_count}점 중 한 점을 안내합니다.
-      </p>
-
       <div className="discover-header">
         <nav className="room-tabs" aria-label="열린 전시실 선택">
           {ROOM_OPTIONS.map((opt) => {
@@ -104,7 +95,14 @@ export function StepOneArtifact({
         />
         <div className="stage-caption">
           <p className="caption-main">이 그림자를 찾아보세요</p>
-          <p className="caption-sub">{artifact.room_label}</p>
+          <p className="stage-status-line">
+            <span className="status-dot status-dot-open" aria-hidden="true" />
+            <span className="status-label-open">지금 열림</span>
+            <span className="status-sep" aria-hidden="true">
+              ·
+            </span>
+            <span className="stage-room-text">{roomLocationLabel}</span>
+          </p>
         </div>
       </div>
 
