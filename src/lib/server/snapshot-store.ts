@@ -21,10 +21,16 @@ import {
 } from "../attribution.ts";
 import {
   buildGenRankSyncMetadata,
+  buildResponseDataMeta,
   probeGenRankLiveCached,
   type GenRankSyncMetadata,
   type LiveGenRankProbeResult,
+  type ResponseDataMeta,
 } from "./genrank-live.ts";
+import {
+  buildComparativeInsights,
+  type ComparativeInsightsSummary,
+} from "./comparative-insights.ts";
 import { detectBrokenGenRankUrls } from "./genrank-links.ts";
 import { isArtifactExcludedByAi, normalizeEntityKey } from "./entity-normalizer.ts";
 import {
@@ -171,6 +177,7 @@ export interface DrawSuccessPayload {
   week_start: string;
   source_question_url: string;
   attribution: FooterAttributionSlot;
+  data_meta: ResponseDataMeta;
   evidence: DrawEvidenceSummary;
 }
 
@@ -189,6 +196,7 @@ export interface DrawShortagePayload {
   week_start: string;
   source_question_url: string;
   attribution: FooterAttributionSlot;
+  data_meta: ResponseDataMeta;
   evidence: DrawEvidenceSummary;
 }
 
@@ -215,6 +223,7 @@ export interface ArtifactRevealPayload {
   week_start: string;
   source_question_url: string;
   attribution: FooterAttributionSlot;
+  data_meta: ResponseDataMeta;
 }
 
 export interface ArtifactDetailPageData {
@@ -260,6 +269,8 @@ export interface ArtifactDetailPageData {
   }>;
   ai_mention_reason: string;
   genrank_meta: GenRankSyncMetadata;
+  data_meta: ResponseDataMeta;
+  comparative_insights: ComparativeInsightsSummary;
   adjacent_artifacts: Array<{ id: string; title: string; gallery_name: string }>;
   metric_attribution: MetricAttribution;
   attribution: FooterAttributionSlot;
@@ -272,6 +283,7 @@ export interface MissingReportResult {
   queue_entry: NeedsCheckQueueEntry;
   replacement: DrawSuccessPayload | null;
   replacement_shortage: DrawShortagePayload | null;
+  data_meta: ResponseDataMeta;
   message: string;
 }
 
@@ -298,6 +310,7 @@ export interface WeeklyGapMuseumDetail {
   closed_gallery_coverage_percent: number;
   genrank_meta: GenRankSyncMetadata;
   cross_analysis: CrossAnalysisInsights;
+  comparative_insights: ComparativeInsightsSummary;
   featured_analysis_sample: FeaturedAnalysisSample | null;
   metric_attribution: MetricAttribution;
 }
@@ -310,6 +323,7 @@ export interface WeeklyGapResponsePayload {
   generated_at: string;
   available_weeks: string[];
   museums: WeeklyGapMuseumDetail[];
+  data_meta: ResponseDataMeta;
   attribution: FooterAttributionSlot;
 }
 
@@ -889,6 +903,13 @@ export function drawOneArtifact(params: {
     liveProbe: params.liveProbe ?? null,
   });
 
+  const dataMeta = buildResponseDataMeta({
+    syncMeta: evidence.genrank_meta,
+    measuredWeekCount: evidence.measured_week_count,
+    generationPipeline:
+      "GenRank AI 언급 제외 교차 + 열린 전시실·14일 현장 확인·needs_check 필터로 후보 산정",
+  });
+
   // 그림자 초대 링크(?invite=...) 진입 시 이름·설명은 여전히 숨기고 해당 유물 실루엣만 반환
   if (inviteId && museumSnap) {
     const invited = museumSnap.artifacts.find((a) => a.id === inviteId);
@@ -914,6 +935,7 @@ export function drawOneArtifact(params: {
         week_start: weekStart,
         source_question_url: sourceQuestionUrl,
         attribution,
+        data_meta: dataMeta,
         evidence,
       };
     }
@@ -939,6 +961,7 @@ export function drawOneArtifact(params: {
       week_start: weekStart,
       source_question_url: sourceQuestionUrl,
       attribution,
+      data_meta: dataMeta,
       evidence,
     };
   }
@@ -976,6 +999,7 @@ export function drawOneArtifact(params: {
         week_start: weekStart,
         source_question_url: sourceQuestionUrl,
         attribution,
+        data_meta: dataMeta,
         evidence,
       };
     }
@@ -1020,6 +1044,7 @@ export function drawOneArtifact(params: {
       week_start: weekStart,
       source_question_url: sourceQuestionUrl,
       attribution,
+      data_meta: dataMeta,
       evidence,
     };
   }
@@ -1072,6 +1097,7 @@ export function drawOneArtifact(params: {
       week_start: weekStart,
       source_question_url: sourceQuestionUrl,
       attribution,
+      data_meta: dataMeta,
       evidence,
     };
   }
@@ -1087,6 +1113,7 @@ export function drawOneArtifact(params: {
       week_start: weekStart,
       source_question_url: sourceQuestionUrl,
       attribution,
+      data_meta: dataMeta,
       evidence,
     };
   }
@@ -1102,6 +1129,7 @@ export function drawOneArtifact(params: {
     week_start: weekStart,
     source_question_url: sourceQuestionUrl,
     attribution,
+    data_meta: dataMeta,
     evidence,
   };
 }
@@ -1234,9 +1262,21 @@ export function getArtifactDetailPageData(
     excludedKeys,
     referenceDate,
   });
-  const aiMentionedForCross = (excludedSnap?.excluded_entities ?? [])
-    .filter((e) => e.category !== "museum")
-    .map((e) => ({ name: e.canonical, mention_count: e.mention_count }));
+  const aiMentionedForCrossMap = new Map<string, { name: string; mention_count: number }>();
+  for (const e of excludedSnap?.excluded_entities ?? []) {
+    if (e.category === "museum") continue;
+    aiMentionedForCrossMap.set(e.normalized_key, {
+      name: e.canonical,
+      mention_count: e.mention_count,
+    });
+  }
+  for (const canonical of liveProbe?.mentioned_canonicals ?? []) {
+    const key = normalizeEntityKey(canonical);
+    if (key && !aiMentionedForCrossMap.has(key)) {
+      aiMentionedForCrossMap.set(key, { name: canonical, mention_count: 1 });
+    }
+  }
+  const aiMentionedForCross = Array.from(aiMentionedForCrossMap.values());
   const crossInsights = buildCrossAnalysisInsights({
     aiMentionedItems: aiMentionedForCross,
     basePool: eligiblePool,
@@ -1245,6 +1285,17 @@ export function getArtifactDetailPageData(
     totalAiAnswersChecked: nmkGap?.total_ai_answers_checked ?? 0,
     answersMentioningClosed: nmkGap?.answers_mentioning_closed_galleries ?? 0,
   });
+  const needsCheckNormalizedTitles = new Set(
+    needsCheckQueue.entries
+      .filter((e) => e.needs_check)
+      .map((e) => normalizeEntityKey(e.title))
+  );
+  const openGalleryAllArtifacts = museumSnap.artifacts.filter(
+    (a) =>
+      a.is_gallery_open &&
+      !isGalleryClosed(a.gallery_name, closures, referenceDate) &&
+      PHASE1_OPEN_GALLERIES.some((g) => matchesRequestedRoom(a.gallery_name, g))
+  );
   const thisGalleryRow = crossInsights.gallery_concentration.find((row) =>
     matchesRequestedRoom(target.gallery_name, row.gallery_name)
   );
@@ -1261,6 +1312,13 @@ export function getArtifactDetailPageData(
     snapshotQuestionsCount: nmkGap?.total_ai_answers_checked ?? 0,
     snapshotMentionedCount: aiMentionedCount,
     referenceDate,
+  });
+
+  const dataMeta = buildResponseDataMeta({
+    syncMeta: genrankMeta,
+    measuredWeekCount,
+    generationPipeline:
+      "GenRank AI 언급 목록 + 박물관 공식 소장품 스냅샷 + 휴실·14일 현장 확인 교차 비교",
   });
 
   const fieldRecord = fieldMap.get(target.id);
@@ -1301,6 +1359,37 @@ export function getArtifactDetailPageData(
       title: neighbor.title,
       gallery_name: neighbor.gallery_name,
     };
+  });
+
+  const comparativeInsights = buildComparativeInsights({
+    measuredWeek: weekStart,
+    aiMentionedItems: aiMentionedForCross.map((item) => {
+      const galleryName = resolveGalleryForAiEntity(item.name);
+      return {
+        name: item.name,
+        mention_count: item.mention_count,
+        gallery_name: galleryName,
+        is_phase1_target: PHASE1_OPEN_GALLERIES.some((g) =>
+          matchesRequestedRoom(galleryName, g)
+        ),
+      };
+    }),
+    openGalleryAllArtifacts,
+    eligibleUnmentionedPool: eligiblePool,
+    closures,
+    needsCheckArtifactIds: needsCheckIds,
+    needsCheckNormalizedTitles,
+    normalizeKey: normalizeEntityKey,
+    referenceDate,
+    openTargetGalleries: PHASE1_OPEN_GALLERIES,
+    totalAiAnswersChecked: nmkGap?.total_ai_answers_checked ?? 0,
+    answersMentioningClosed: nmkGap?.answers_mentioning_closed_galleries ?? 0,
+    focusArtifact: {
+      title: target.title,
+      gallery_name: target.gallery_name,
+      verified_at: effectiveRecord.verified_at,
+      mentioned_by_ai: mentionedByAi,
+    },
   });
 
   const aiMentionReason = mentionedByAi
@@ -1354,6 +1443,8 @@ export function getArtifactDetailPageData(
     })),
     ai_mention_reason: aiMentionReason,
     genrank_meta: genrankMeta,
+    data_meta: dataMeta,
+    comparative_insights: comparativeInsights,
     adjacent_artifacts: adjacentArtifacts,
     metric_attribution: createMetricAttribution({
       measuredWeek: weekStart,
@@ -1373,14 +1464,22 @@ export async function getArtifactDetailPageDataHybrid(
   cwd?: string
 ): Promise<ArtifactDetailPageData | null> {
   const liveProbe = await probeGenRankLiveCached();
-  const brokenUrls = liveProbe.ok
-    ? await detectBrokenGenRankUrls([
-        liveProbe.verified_question_urls[0],
-        liveProbe.verified_category_urls[0],
-        liveProbe.verified_brand_urls[0],
-      ])
-    : undefined;
-  return getArtifactDetailPageData(artifactId, cwd, liveProbe, brokenUrls);
+  const excludedSnap = loadExcludedEntitiesSnapshot(getWorkspaceRoot(cwd));
+  const snapshotSourceUrl =
+    excludedSnap?.mode === "live" ? getPrimarySourceQuestionUrl(excludedSnap) : null;
+  const candidateUrls = [
+    liveProbe.ok ? liveProbe.verified_question_urls[0] : null,
+    liveProbe.ok ? liveProbe.verified_category_urls[0] : null,
+    liveProbe.ok ? liveProbe.verified_brand_urls[0] : null,
+    snapshotSourceUrl,
+  ];
+  const brokenUrls = await detectBrokenGenRankUrls(candidateUrls);
+  return getArtifactDetailPageData(
+    artifactId,
+    cwd,
+    liveProbe,
+    brokenUrls.size > 0 ? brokenUrls : undefined
+  );
 }
 
 /**
@@ -1388,7 +1487,8 @@ export async function getArtifactDetailPageDataHybrid(
  */
 export function getArtifactReveal(
   artifactId: string,
-  cwd?: string
+  cwd?: string,
+  liveProbe?: LiveGenRankProbeResult | null
 ): ArtifactRevealPayload | null {
   const root = getWorkspaceRoot(cwd);
   const museumSnap = loadMuseumArtifactsSnapshot(root);
@@ -1402,10 +1502,39 @@ export function getArtifactReveal(
   }
 
   const excludedSnap = loadExcludedEntitiesSnapshot(root);
+  const gapSnap = loadLatestWeeklyGapSnapshot(root);
   const weekStart =
-    excludedSnap?.week_start ?? museumSnap.week_start ?? GENRANK_ATTRIBUTION.baselineWeekStart;
-  const sourceQuestionUrl = getPrimarySourceQuestionUrl(excludedSnap);
+    (liveProbe?.ok && liveProbe.week_start) ||
+    excludedSnap?.week_start ||
+    museumSnap.week_start ||
+    GENRANK_ATTRIBUTION.baselineWeekStart;
+  const firstMeasuredWeek =
+    gapSnap?.first_measured_week ??
+    excludedSnap?.first_measured_week ??
+    GENRANK_ATTRIBUTION.baselineWeekStart;
+  const measuredWeekCount = calculateMeasuredWeekCount(firstMeasuredWeek, weekStart);
+  const sourceQuestionUrl =
+    (liveProbe?.ok && liveProbe.verified_question_urls[0]) ||
+    getPrimarySourceQuestionUrl(excludedSnap);
   const attribution = createFooterAttributionSlot(weekStart);
+
+  const nmkGap =
+    gapSnap?.museums.find((m) => m.museum_id === target.museum_id) ?? gapSnap?.museums[0];
+  const syncMeta = buildGenRankSyncMetadata({
+    liveProbe: liveProbe ?? null,
+    snapshotWeekStart: weekStart,
+    snapshotGeneratedAt:
+      excludedSnap?.generated_at ?? gapSnap?.generated_at ?? museumSnap.generated_at,
+    snapshotQuestionsCount: nmkGap?.total_ai_answers_checked ?? 0,
+    snapshotMentionedCount: (excludedSnap?.excluded_entities ?? []).filter(
+      (e) => e.category !== "museum"
+    ).length,
+  });
+  const dataMeta = buildResponseDataMeta({
+    syncMeta,
+    measuredWeekCount,
+    generationPipeline: "박물관 공식 소장품 스냅샷 + GenRank 측정 주·출처 메타 결합 공개",
+  });
 
   const officialDescription = target.official_description.trim();
   const descriptionAvailable = officialDescription.length > 0;
@@ -1433,7 +1562,16 @@ export function getArtifactReveal(
     week_start: weekStart,
     source_question_url: sourceQuestionUrl,
     attribution,
+    data_meta: dataMeta,
   };
+}
+
+export async function getArtifactRevealHybrid(
+  artifactId: string,
+  cwd?: string
+): Promise<ArtifactRevealPayload | null> {
+  const liveProbe = await probeGenRankLiveCached();
+  return getArtifactReveal(artifactId, cwd, liveProbe);
 }
 
 /**
@@ -1448,6 +1586,7 @@ export function reportMissingArtifactAndRedraw(params: {
   seed?: string | null;
   referenceDate?: Date | string;
   cwd?: string;
+  liveProbe?: LiveGenRankProbeResult | null;
 }): MissingReportResult | null {
   const root = getWorkspaceRoot(params.cwd);
   const museumSnap = loadMuseumArtifactsSnapshot(root);
@@ -1506,6 +1645,7 @@ export function reportMissingArtifactAndRedraw(params: {
     seed: params.seed,
     referenceDate: params.referenceDate,
     cwd: root,
+    liveProbe: params.liveProbe ?? null,
   });
 
   // 같은 전시실 후보가 소진되었다면 다른 열린 전시실로 1단계 자동 확장
@@ -1517,8 +1657,15 @@ export function reportMissingArtifactAndRedraw(params: {
       seed: params.seed,
       referenceDate: params.referenceDate,
       cwd: root,
+      liveProbe: params.liveProbe ?? null,
     });
   }
+
+  const redrawMeta: ResponseDataMeta = {
+    ...redraw.data_meta,
+    generation_pipeline:
+      "현장 '없어요' needs_check 기록 + GenRank 제외·열린 전시실 재추첨",
+  };
 
   if (redraw.ok) {
     return {
@@ -1528,6 +1675,7 @@ export function reportMissingArtifactAndRedraw(params: {
       queue_entry: queueEntry,
       replacement: redraw,
       replacement_shortage: null,
+      data_meta: redrawMeta,
       message: "확인 대상으로 기록하고 지금 열린 전시실의 다른 한 점을 새로 골랐습니다.",
     };
   }
@@ -1539,9 +1687,23 @@ export function reportMissingArtifactAndRedraw(params: {
     queue_entry: queueEntry,
     replacement: null,
     replacement_shortage: redraw,
+    data_meta: redrawMeta,
     message:
       "확인 대상으로 기록했습니다. 다만 현재 조건에서 대체할 새 후보가 부족해 아래 완화 안내를 확인해 주세요.",
   };
+}
+
+export async function reportMissingArtifactAndRedrawHybrid(params: {
+  artifactId: string;
+  room?: string | null;
+  seenIds?: Iterable<string>;
+  reason?: string;
+  seed?: string | null;
+  referenceDate?: Date | string;
+  cwd?: string;
+}): Promise<MissingReportResult | null> {
+  const liveProbe = await probeGenRankLiveCached();
+  return reportMissingArtifactAndRedraw({ ...params, liveProbe });
 }
 
 /**
@@ -1698,6 +1860,18 @@ export function getWeeklyGapReport(
     });
 
     const museumPool = eligiblePool.filter((a) => a.museum_id === museum.museum_id);
+    const museumOpenAllArtifacts = (museumSnap?.artifacts ?? []).filter(
+      (a) =>
+        a.museum_id === museum.museum_id &&
+        a.is_gallery_open &&
+        !isGalleryClosed(a.gallery_name, closures, referenceDate) &&
+        PHASE1_OPEN_GALLERIES.some((g) => matchesRequestedRoom(a.gallery_name, g))
+    );
+    const needsCheckNormalizedTitles = new Set(
+      needsCheckQueue.entries
+        .filter((e) => e.needs_check)
+        .map((e) => normalizeEntityKey(e.title))
+    );
 
     const crossAnalysis = buildCrossAnalysisInsights({
       aiMentionedItems: aiMentionedList.map((item) => ({
@@ -1707,6 +1881,31 @@ export function getWeeklyGapReport(
       basePool: museumPool,
       closures,
       referenceDate,
+      totalAiAnswersChecked: totalAnswers,
+      answersMentioningClosed: closedMentioned,
+    });
+
+    const comparativeInsights = buildComparativeInsights({
+      measuredWeek: effectiveWeekStart,
+      aiMentionedItems: aiMentionedList.map((item) => {
+        const galleryName = resolveGalleryForAiEntity(item.name);
+        return {
+          name: item.name,
+          mention_count: item.mention_count,
+          gallery_name: galleryName,
+          is_phase1_target: PHASE1_OPEN_GALLERIES.some((g) =>
+            matchesRequestedRoom(galleryName, g)
+          ),
+        };
+      }),
+      openGalleryAllArtifacts: museumOpenAllArtifacts,
+      eligibleUnmentionedPool: museumPool,
+      closures,
+      needsCheckArtifactIds: needsCheckIds,
+      needsCheckNormalizedTitles,
+      normalizeKey: normalizeEntityKey,
+      referenceDate,
+      openTargetGalleries: PHASE1_OPEN_GALLERIES,
       totalAiAnswersChecked: totalAnswers,
       answersMentioningClosed: closedMentioned,
     });
@@ -1748,6 +1947,7 @@ export function getWeeklyGapReport(
       closed_gallery_coverage_percent: coveragePercent,
       genrank_meta: genrankMeta,
       cross_analysis: crossAnalysis,
+      comparative_insights: comparativeInsights,
       featured_analysis_sample: featuredSample,
       metric_attribution: createMetricAttribution({
         measuredWeek: effectiveWeekStart,
@@ -1761,6 +1961,24 @@ export function getWeeklyGapReport(
     };
   });
 
+  const primarySyncMeta =
+    museums[0]?.genrank_meta ??
+    buildGenRankSyncMetadata({
+      liveProbe: liveProbe ?? null,
+      snapshotWeekStart: effectiveWeekStart,
+      snapshotGeneratedAt: gapSnap.generated_at,
+      snapshotQuestionsCount: 0,
+      snapshotMentionedCount: 0,
+      referenceDate,
+    });
+
+  const dataMeta = buildResponseDataMeta({
+    syncMeta: primarySyncMeta,
+    measuredWeekCount,
+    generationPipeline:
+      "GenRank AI 답변 언급·휴실 전시실·열린 소장품·needs_check 교차 비교 리포트 생성",
+  });
+
   return {
     status: "ok",
     data: {
@@ -1771,6 +1989,7 @@ export function getWeeklyGapReport(
       generated_at: gapSnap.generated_at,
       available_weeks: availableWeeks,
       museums,
+      data_meta: dataMeta,
       attribution: createFooterAttributionSlot(effectiveWeekStart),
     },
   };
@@ -1843,14 +2062,21 @@ export async function getWeeklyGapReportHybrid(
   cwd?: string
 ) {
   const liveProbe = await probeGenRankLiveCached();
-  const brokenUrls = liveProbe.ok
-    ? await detectBrokenGenRankUrls([
-        liveProbe.verified_question_urls[0],
-        liveProbe.verified_category_urls[0],
-        liveProbe.verified_brand_urls[0],
-      ])
-    : undefined;
-  return getWeeklyGapReport(weekParam, cwd, liveProbe, brokenUrls);
+  const excludedSnap = loadExcludedEntitiesSnapshot(getWorkspaceRoot(cwd));
+  const snapshotSourceUrl =
+    excludedSnap?.mode === "live" ? getPrimarySourceQuestionUrl(excludedSnap) : null;
+  const brokenUrls = await detectBrokenGenRankUrls([
+    liveProbe.ok ? liveProbe.verified_question_urls[0] : null,
+    liveProbe.ok ? liveProbe.verified_category_urls[0] : null,
+    liveProbe.ok ? liveProbe.verified_brand_urls[0] : null,
+    snapshotSourceUrl,
+  ]);
+  return getWeeklyGapReport(
+    weekParam,
+    cwd,
+    liveProbe,
+    brokenUrls.size > 0 ? brokenUrls : undefined
+  );
 }
 
 export async function getMuseumWeeklyGapReportHybrid(
@@ -1859,13 +2085,21 @@ export async function getMuseumWeeklyGapReportHybrid(
   cwd?: string
 ) {
   const liveProbe = await probeGenRankLiveCached();
-  const brokenUrls = liveProbe.ok
-    ? await detectBrokenGenRankUrls([
-        liveProbe.verified_question_urls[0],
-        liveProbe.verified_category_urls[0],
-        liveProbe.verified_brand_urls[0],
-      ])
-    : undefined;
-  return getMuseumWeeklyGapReport(museumSlug, weekParam, cwd, liveProbe, brokenUrls);
+  const excludedSnap = loadExcludedEntitiesSnapshot(getWorkspaceRoot(cwd));
+  const snapshotSourceUrl =
+    excludedSnap?.mode === "live" ? getPrimarySourceQuestionUrl(excludedSnap) : null;
+  const brokenUrls = await detectBrokenGenRankUrls([
+    liveProbe.ok ? liveProbe.verified_question_urls[0] : null,
+    liveProbe.ok ? liveProbe.verified_category_urls[0] : null,
+    liveProbe.ok ? liveProbe.verified_brand_urls[0] : null,
+    snapshotSourceUrl,
+  ]);
+  return getMuseumWeeklyGapReport(
+    museumSlug,
+    weekParam,
+    cwd,
+    liveProbe,
+    brokenUrls.size > 0 ? brokenUrls : undefined
+  );
 }
 

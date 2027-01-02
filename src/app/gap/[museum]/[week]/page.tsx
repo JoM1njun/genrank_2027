@@ -3,8 +3,12 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AnalysisSamplePreview } from "@/components/AnalysisSamplePreview";
 import { AttributionFooter } from "@/components/AttributionFooter";
+import { ComparativeInsightList } from "@/components/ComparativeInsightList";
 import { DataEvidenceBadge } from "@/components/DataEvidenceBadge";
+import { DataStateNotice } from "@/components/DataStateNotice";
 import { GapDetailTabs } from "@/components/GapDetailTabs";
+import { GenRankSourceLinks } from "@/components/GenRankSourceLinks";
+import { IconArrowRight } from "@/components/MuseumIcons";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { GENRANK_ATTRIBUTION } from "@/lib/attribution";
 import {
@@ -87,6 +91,10 @@ export default async function MuseumWeeklyGapPage({ params }: PageProps) {
     cross.gallery_concentration.reduce((sum, r) => sum + r.unmentioned_open_count, 0)
   );
   const closedGalleryNames = item.closed_galleries.map((g) => g.gallery_name).join(" · ");
+  const isLiveApiDegraded =
+    data.data_meta.fallback_reason === "network_or_timeout" ||
+    data.data_meta.fallback_reason === "http_4xx" ||
+    data.data_meta.fallback_reason === "http_5xx";
   const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://genrank2027.vercel.app";
   const reportUrl = `${siteUrl}/gap/${encodeURIComponent(item.museum_id)}/${encodeURIComponent(data.week_start)}`;
 
@@ -126,6 +134,39 @@ export default async function MuseumWeeklyGapPage({ params }: PageProps) {
 
       <div className="shell-body">
         <div className="gap-page">
+          {isLiveApiDegraded ? (
+            <DataStateNotice
+              state={
+                data.data_meta.fallback_reason === "network_or_timeout"
+                  ? "slow"
+                  : "error"
+              }
+              layout="banner"
+              message={
+                data.data_meta.fallback_reason === "network_or_timeout"
+                  ? "실시간 GenRank API 응답이 지연되어 마지막 정상 스냅샷 기준으로 빈틈 리포트를 표시합니다."
+                  : "실시간 GenRank API 조회 오류가 발생해 마지막 정상 스냅샷 기준으로 표시합니다."
+              }
+              lastSyncedAt={data.data_meta.last_synced_at}
+              measuredWeek={data.week_start}
+              retryLabel="다시 불러오기"
+              switchRoomHref="/"
+              switchRoomLabel="다른 전시실 보기"
+            />
+          ) : null}
+
+          {item.eligible_unmentioned_count === 0 ? (
+            <DataStateNotice
+              state="empty"
+              layout="banner"
+              message="현재 열린 1차 전시실의 미언급 후보가 비어 있습니다. 다른 전시실 조건을 확인해 보세요."
+              lastSyncedAt={data.data_meta.last_synced_at}
+              measuredWeek={data.week_start}
+              switchRoomHref="/"
+              switchRoomLabel="다른 전시실 보기"
+            />
+          ) : null}
+
           <section className="gap-header">
             <p className="step-label num-tabular">
               {item.museum_name} · 이번 주 빈틈 · 누적 {data.measured_week_count}주
@@ -135,7 +176,7 @@ export default async function MuseumWeeklyGapPage({ params }: PageProps) {
               <br />
               닫힌 전시실 안내 여부
             </h1>
-            <DataEvidenceBadge meta={item.genrank_meta} />
+            <DataEvidenceBadge meta={item.genrank_meta} dataMeta={data.data_meta} />
           </section>
 
           <section className="gap-summary-block" aria-labelledby="gap-insight-heading">
@@ -187,6 +228,8 @@ export default async function MuseumWeeklyGapPage({ params }: PageProps) {
                 </dd>
               </div>
             </dl>
+
+            <ComparativeInsightList insights={item.comparative_insights} />
 
             <div className="concentration-block">
               <div className="concentration-header">
@@ -300,32 +343,12 @@ export default async function MuseumWeeklyGapPage({ params }: PageProps) {
               </div>
             </dl>
 
-            <p className="gap-metric-credit">
-              <span>{item.metric_attribution.refreshScheduleLabel}</span>
-              {item.metric_attribution.referenceLinks.map((refLink) => (
-                <span key={refLink.url} className="gap-credit-item">
-                  <span aria-hidden="true">{GENRANK_ATTRIBUTION.separator}</span>
-                  <a
-                    href={refLink.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="gap-inline-link"
-                  >
-                    {refLink.label}
-                  </a>
-                </span>
-              ))}
-              {!item.metric_attribution.hasVerifiedSourceUrl ? (
-                <>
-                  <span aria-hidden="true">{GENRANK_ATTRIBUTION.separator}</span>
-                  <span>{item.metric_attribution.sourceFallbackNote}</span>
-                </>
-              ) : null}
-            </p>
+            <GenRankSourceLinks attribution={item.metric_attribution} />
           </section>
 
           <GapDetailTabs
             measuredWeekLabel={item.metric_attribution.measuredWeekLabel}
+            lastSyncedAt={data.data_meta.last_synced_at}
             aiMentionedArtifacts={item.ai_mentioned_artifacts}
             closedGalleries={item.closed_galleries}
             openTargetGalleries={item.open_target_galleries}
@@ -340,16 +363,14 @@ export default async function MuseumWeeklyGapPage({ params }: PageProps) {
 
           <div className="gap-cta-block">
             <Link href="/" className="btn-primary btn-link">
-              오늘의 한 점 보러 가기
+              <IconArrowRight size={17} />
+              <span>오늘의 한 점 보러 가기</span>
             </Link>
           </div>
         </div>
       </div>
 
-      <AttributionFooter
-        weekStart={data.week_start}
-        sourceQuestionUrl={item.metric_attribution.sourceQuestionUrl}
-      />
+      <AttributionFooter weekStart={data.week_start} />
     </main>
   );
 }

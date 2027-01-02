@@ -7,6 +7,7 @@
 
 import * as Dialog from "@radix-ui/react-dialog";
 import { motion } from "motion/react";
+import { IconArrowRight } from "./MuseumIcons";
 
 interface MissingConfirmDialogProps {
   open: boolean;
@@ -55,7 +56,10 @@ export function MissingConfirmDialog({
                 disabled={submitting}
                 onClick={onConfirmMissing}
               >
-                {submitting ? "다른 한 점을 고르는 중..." : "확인 대상으로 기록하고 교체하기"}
+                <IconArrowRight size={16} />
+                <span>
+                  {submitting ? "다른 한 점을 고르는 중..." : "확인 대상으로 기록하고 교체하기"}
+                </span>
               </button>
               <Dialog.Close asChild>
                 <button type="button" className="btn-secondary" disabled={submitting}>

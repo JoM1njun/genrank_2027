@@ -78,6 +78,7 @@ export default async function HomePage({ searchParams }: HomePageProps) {
       <OneArtifactExperience
         initialDraw={initialDraw}
         initialInviteId={inviteId}
+        initialRoom={room}
       />
 
       <aside className="sr-only" aria-label="하나만 보고 나오기 서비스 개요 및 데이터 기준">

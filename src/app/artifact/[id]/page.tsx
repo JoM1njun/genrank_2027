@@ -2,9 +2,16 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { AttributionFooter } from "@/components/AttributionFooter";
+import { ComparativeInsightList } from "@/components/ComparativeInsightList";
 import { DataEvidenceBadge } from "@/components/DataEvidenceBadge";
+import { DataStateNotice } from "@/components/DataStateNotice";
+import { GenRankSourceLinks } from "@/components/GenRankSourceLinks";
+import {
+  IconBarChart,
+  IconMapPin,
+  IconScanCheck,
+} from "@/components/MuseumIcons";
 import { ThemeToggle } from "@/components/ThemeToggle";
-import { GENRANK_ATTRIBUTION } from "@/lib/attribution";
 import { getArtifactDetailPageDataHybrid } from "@/lib/server/snapshot-store";
 
 export const dynamic = "force-dynamic";
@@ -75,6 +82,10 @@ export default async function ArtifactDetailPage({ params }: PageProps) {
   const closedGalleryNames = data.closed_galleries_summary
     .map((g) => g.gallery_name)
     .join(" · ");
+  const isLiveApiDegraded =
+    data.data_meta.fallback_reason === "network_or_timeout" ||
+    data.data_meta.fallback_reason === "http_4xx" ||
+    data.data_meta.fallback_reason === "http_5xx";
 
   const siteUrl = process.env.NEXT_PUBLIC_SITE_URL || "https://genrank2027.vercel.app";
   const jsonLd = {
@@ -116,13 +127,34 @@ export default async function ArtifactDetailPage({ params }: PageProps) {
 
       <div className="shell-body">
         <div className="gap-page">
+          {isLiveApiDegraded ? (
+            <DataStateNotice
+              state={
+                data.data_meta.fallback_reason === "network_or_timeout"
+                  ? "slow"
+                  : "error"
+              }
+              layout="banner"
+              message={
+                data.data_meta.fallback_reason === "network_or_timeout"
+                  ? "실시간 GenRank API 응답이 지연되어 마지막 정상 스냅샷 기준으로 소장품 근거를 표시합니다."
+                  : "실시간 GenRank API 조회 중 오류가 발생해 마지막 정상 스냅샷 기준으로 표시합니다."
+              }
+              lastSyncedAt={data.data_meta.last_synced_at}
+              measuredWeek={data.week_start}
+              retryLabel="다시 불러오기"
+              switchRoomHref="/"
+              switchRoomLabel="다른 전시실 보기"
+            />
+          ) : null}
+
           <section className="gap-header">
             <p className="step-label num-tabular">
               {data.museum_name} · {data.room_label} · {data.metric_attribution.measuredWeekLabel}
             </p>
             <h1 className="headline">{data.title}</h1>
             <p className="artifact-submeta">{metaLine || data.era}</p>
-            <DataEvidenceBadge meta={data.genrank_meta} />
+            <DataEvidenceBadge meta={data.genrank_meta} dataMeta={data.data_meta} />
           </section>
 
           <section className="gap-summary-block" aria-labelledby="artifact-evidence-heading">
@@ -191,6 +223,11 @@ export default async function ArtifactDetailPage({ params }: PageProps) {
               </div>
             </dl>
 
+            <ComparativeInsightList
+              insights={data.comparative_insights}
+              heading="전시실·AI 교차 비교 인사이트"
+            />
+
             <dl className="evidence-basis-list" aria-label="측정 주 비교 및 휴실 제외 근거">
               <div className="evidence-basis-row">
                 <dt className="evidence-basis-label">측정 주 비교</dt>
@@ -210,28 +247,10 @@ export default async function ArtifactDetailPage({ params }: PageProps) {
               </div>
             </dl>
 
-            <p className="gap-metric-credit">
-              <span>{data.refresh_schedule_label}</span>
-              {data.metric_attribution.referenceLinks.map((refLink) => (
-                <span key={refLink.url} className="gap-credit-item">
-                  <span aria-hidden="true">{GENRANK_ATTRIBUTION.separator}</span>
-                  <a
-                    href={refLink.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="gap-inline-link"
-                  >
-                    {refLink.label}
-                  </a>
-                </span>
-              ))}
-              {!data.metric_attribution.hasVerifiedSourceUrl ? (
-                <>
-                  <span aria-hidden="true">{GENRANK_ATTRIBUTION.separator}</span>
-                  <span>{data.metric_attribution.sourceFallbackNote}</span>
-                </>
-              ) : null}
-            </p>
+            <GenRankSourceLinks
+              attribution={data.metric_attribution}
+              refreshScheduleLabel={data.refresh_schedule_label}
+            />
           </section>
 
           <div className="artifact-detail-grid">
@@ -256,13 +275,9 @@ export default async function ArtifactDetailPage({ params }: PageProps) {
               <div className="stage-caption">
                 <p className="caption-main">{data.room_label}</p>
                 <p className="stage-status-line">
-                  <span
-                    className={
-                      data.is_gallery_open
-                        ? "status-dot status-dot-open"
-                        : "status-dot status-dot-warn"
-                    }
-                    aria-hidden="true"
+                  <IconMapPin
+                    size={14}
+                    className={data.is_gallery_open ? "stage-pin-icon" : "metric-status-text"}
                   />
                   <span className={data.is_gallery_open ? "status-label-open" : "metric-status-text"}>
                     {data.is_gallery_open ? "지금 열림" : "휴실·확인 필요"}
@@ -307,20 +322,22 @@ export default async function ArtifactDetailPage({ params }: PageProps) {
                   href={`/?invite=${encodeURIComponent(data.artifact_id)}`}
                   className="btn-primary btn-link"
                 >
-                  이 그림자로 전시실에서 엎어 두기 시작
+                  <IconScanCheck size={17} />
+                  <span>이 그림자로 전시실에서 엎어 두기 시작</span>
                 </Link>
                 <Link
                   href={`/gap/nmk/${encodeURIComponent(data.week_start)}`}
                   className="btn-secondary btn-link"
                 >
-                  이번 주 빈틈 리포트 보기
+                  <IconBarChart size={16} />
+                  <span>이번 주 빈틈 리포트 보기</span>
                 </Link>
               </div>
             </section>
           </div>
 
           {data.adjacent_artifacts.length > 0 ? (
-            <section className="gap-section" aria-labelledby="adjacent-artifacts-heading">
+            <section className="surface-card" aria-labelledby="adjacent-artifacts-heading">
               <h2 id="adjacent-artifacts-heading" className="gap-section-title">
                 같은 열린 전시실의 다른 미언급 유물 보기
               </h2>
@@ -346,14 +363,21 @@ export default async function ArtifactDetailPage({ params }: PageProps) {
                 ))}
               </ul>
             </section>
-          ) : null}
+          ) : (
+            <DataStateNotice
+              state="empty"
+              layout="banner"
+              message="같은 전시실의 다른 미언급 유물이 없습니다. 다른 열린 전시실을 둘러보세요."
+              lastSyncedAt={data.data_meta.last_synced_at}
+              measuredWeek={data.week_start}
+              switchRoomHref="/"
+              switchRoomLabel="다른 전시실 보기"
+            />
+          )}
         </div>
       </div>
 
-      <AttributionFooter
-        weekStart={data.week_start}
-        sourceQuestionUrl={data.metric_attribution.sourceQuestionUrl}
-      />
+      <AttributionFooter weekStart={data.week_start} />
     </main>
   );
 }

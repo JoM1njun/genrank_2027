@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { reportMissingArtifactAndRedraw } from "@/lib/server/snapshot-store";
+import { reportMissingArtifactAndRedrawHybrid } from "@/lib/server/snapshot-store";
 
 export const dynamic = "force-dynamic";
 
@@ -74,7 +74,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
   const seed = typeof body.seed === "string" ? body.seed.trim() : null;
   const seenIds = parseSeenList(body.seen);
 
-  const result = reportMissingArtifactAndRedraw({
+  const result = await reportMissingArtifactAndRedrawHybrid({
     artifactId,
     room,
     seenIds,
@@ -93,7 +93,36 @@ export async function POST(request: NextRequest, context: RouteContext) {
     );
   }
 
-  return NextResponse.json(result, {
+  // 대체 추첨 응답에서도 스포일러 가능성 있는 엔티티명 목록을 비운다
+  const safeResult = {
+    ...result,
+    replacement: result.replacement
+      ? {
+          ...result.replacement,
+          evidence: {
+            ...result.replacement.evidence,
+            genrank_meta: {
+              ...result.replacement.evidence.genrank_meta,
+              live_mentioned_canonicals: [],
+            },
+          },
+        }
+      : null,
+    replacement_shortage: result.replacement_shortage
+      ? {
+          ...result.replacement_shortage,
+          evidence: {
+            ...result.replacement_shortage.evidence,
+            genrank_meta: {
+              ...result.replacement_shortage.evidence.genrank_meta,
+              live_mentioned_canonicals: [],
+            },
+          },
+        }
+      : null,
+  };
+
+  return NextResponse.json(safeResult, {
     status: 200,
     headers: { "Cache-Control": "no-store" },
   });

@@ -7,11 +7,17 @@
  */
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { motion } from "motion/react";
 import type { ArtifactRevealPayload } from "@/lib/server/snapshot-store";
-import { ApiErrorNotice, SlowLoadingNotice } from "./StatusFeedback";
+import { DataStateNotice } from "./DataStateNotice";
 import { LocalCollectionSummary } from "./LocalCollectionSummary";
+import {
+  IconArrowRight,
+  IconBarChart,
+  IconNotebook,
+  IconShare,
+} from "./MuseumIcons";
 
 export interface LocalReflectionNote {
   artifact_id: string;
@@ -52,6 +58,9 @@ interface StepRevealStoryProps {
   loading: boolean;
   isSlow: boolean;
   errorMessage: string | null;
+  lastSyncedAt?: string | null;
+  currentGalleryName?: string | null;
+  gapReportHref?: string;
   formattedDuration: string;
   includedScreenOff: boolean;
   weekStart: string;
@@ -69,6 +78,9 @@ export function StepRevealStory({
   loading,
   isSlow,
   errorMessage,
+  lastSyncedAt,
+  currentGalleryName,
+  gapReportHref,
   formattedDuration,
   includedScreenOff,
   weekStart,
@@ -82,6 +94,9 @@ export function StepRevealStory({
   const [noteInput, setNoteInput] = useState("");
   const [savedNotes, setSavedNotes] = useState<LocalReflectionNote[]>([]);
   const [noteSavedToast, setNoteSavedToast] = useState<string | null>(null);
+  const [showSavedNotes, setShowSavedNotes] = useState(false);
+  const noteInputRef = useRef<HTMLInputElement | null>(null);
+  const savedNotesRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     const notes = loadSavedNotes();
@@ -89,6 +104,7 @@ export function StepRevealStory({
     const current = notes.find((n) => n.artifact_id === artifactId);
     setNoteInput(current?.note ?? "");
     setNoteSavedToast(null);
+    setShowSavedNotes(false);
   }, [artifactId]);
 
   const handleSaveNote = (e: React.FormEvent) => {
@@ -106,14 +122,35 @@ export function StepRevealStory({
     setNoteSavedToast("이 기기에 한 줄 기록을 저장했습니다.");
   };
 
+  const handleToggleSavedNotes = () => {
+    setShowSavedNotes((prev) => {
+      const next = !prev;
+      if (next && savedNotes.length === 0) {
+        setTimeout(() => noteInputRef.current?.focus(), 0);
+      } else if (next) {
+        setTimeout(
+          () => savedNotesRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }),
+          0
+        );
+      }
+      return next;
+    });
+  };
+
   if (loading) {
     return (
       <section className="screen-content">
-        <SlowLoadingNotice
-          label="소장품 이야기를 열고 있습니다"
+        <DataStateNotice
+          state="loading"
+          skeletonVariant="detail"
+          title="소장품 이야기를 열고 있습니다"
           isSlow={isSlow}
-          onCancelRetry={onRetryReveal}
-          onAlternateRoom={onDrawNext}
+          lastSyncedAt={lastSyncedAt}
+          measuredWeek={weekStart}
+          onRetry={onRetryReveal}
+          retryLabel="다시 불러오기"
+          onSwitchRoom={onDrawNext}
+          switchRoomLabel="다른 전시실 보기"
         />
       </section>
     );
@@ -122,13 +159,16 @@ export function StepRevealStory({
   if (errorMessage || !revealData) {
     return (
       <section className="screen-content">
-        <ApiErrorNotice
+        <DataStateNotice
+          state="error"
+          title="소장품 이야기를 불러오지 못했습니다"
           message={errorMessage ?? "소장품 정보를 불러오지 못했습니다."}
+          lastSyncedAt={lastSyncedAt}
+          measuredWeek={weekStart}
           onRetry={onRetryReveal}
-          secondaryAction={{
-            label: "다른 열린 유물 뽑기",
-            onClick: onDrawNext,
-          }}
+          retryLabel="다시 불러오기"
+          onSwitchRoom={onDrawNext}
+          switchRoomLabel="다른 전시실 보기"
           gapReportHref={`/gap/nmk/${encodeURIComponent(weekStart)}`}
         />
       </section>
@@ -138,6 +178,11 @@ export function StepRevealStory({
   const metaLine = [revealData.era, revealData.dimensions, revealData.material]
     .filter((v) => v && v.trim().length > 0 && v !== "공식 API 동기화 대기")
     .join(" · ");
+  const resolvedGapHref =
+    gapReportHref ?? `/gap/nmk/${encodeURIComponent(weekStart)}`;
+  const sameRoomCtaLabel = currentGalleryName
+    ? `${currentGalleryName}의 다른 한 점 찾기`
+    : "같은 전시실의 다른 한 점 찾기";
 
   return (
     <motion.section
@@ -232,38 +277,103 @@ export function StepRevealStory({
       </div>
 
       <div className="reveal-secondary-col">
-        <form className="reflection-form" onSubmit={handleSaveNote}>
-          <label htmlFor="reflection-input" className="reflection-label">
-            가장 오래 본 곳은 어디였나요?
-          </label>
-          <div className="reflection-row">
-            <input
-              id="reflection-input"
-              type="text"
-              maxLength={120}
-              value={noteInput}
-              onChange={(e) => setNoteInput(e.target.value)}
-              placeholder="한 줄로 남기기 (이 기기에만 저장)"
-              className="reflection-input"
-            />
-            <button type="submit" className="btn-inline" disabled={!noteInput.trim()}>
-              저장
-            </button>
-          </div>
-          {noteSavedToast ? (
-            <p className="inline-notice" role="status" aria-live="polite">
-              {noteSavedToast}
-            </p>
-          ) : null}
-        </form>
+        <div className="surface-card">
+          <form className="reflection-form" onSubmit={handleSaveNote}>
+            <label htmlFor="reflection-input" className="reflection-label">
+              가장 오래 본 곳은 어디였나요?
+            </label>
+            <div className="reflection-row">
+              <input
+                ref={noteInputRef}
+                id="reflection-input"
+                type="text"
+                maxLength={120}
+                value={noteInput}
+                onChange={(e) => setNoteInput(e.target.value)}
+                placeholder="한 줄로 남기기 (이 기기에만 저장)"
+                className="reflection-input"
+              />
+              <button type="submit" className="btn-inline" disabled={!noteInput.trim()}>
+                저장
+              </button>
+            </div>
+            {noteSavedToast ? (
+              <p className="inline-notice" role="status" aria-live="polite">
+                {noteSavedToast}
+              </p>
+            ) : null}
+          </form>
 
-        <div className="action-stack">
-          <button type="button" className="btn-primary" onClick={onOpenShareSheet}>
-            다음 사람에게 건네기
-          </button>
-          <button type="button" className="btn-secondary" onClick={onDrawNext}>
-            다른 한 점 찾아보기
-          </button>
+          <section className="reveal-next-actions" aria-labelledby="reveal-next-heading">
+            <p id="reveal-next-heading" className="reveal-next-label">
+              {noteSavedToast
+                ? "기록이 저장되었습니다. 다음 한 점으로 이어 보세요."
+                : "다음으로 이어 보기"}
+            </p>
+            <div className="action-stack">
+              <button type="button" className="btn-primary" onClick={onDrawNext}>
+                <IconArrowRight size={17} />
+                <span>{sameRoomCtaLabel}</span>
+              </button>
+              <Link href={resolvedGapHref} className="btn-secondary btn-link">
+                <IconBarChart size={17} />
+                <span>이번 주 AI 빈틈 리포트 보기</span>
+              </Link>
+            </div>
+            <div className="reveal-utility-row">
+              <button
+                type="button"
+                className="text-btn"
+                aria-expanded={showSavedNotes}
+                aria-controls="reveal-saved-notes-panel"
+                onClick={handleToggleSavedNotes}
+              >
+                <IconNotebook size={15} />
+                <span>
+                  {showSavedNotes
+                    ? "내 기록 접기"
+                    : `내 기록 보기 (${savedNotes.length})`}
+                </span>
+              </button>
+              <button
+                type="button"
+                className="text-btn"
+                onClick={onOpenShareSheet}
+              >
+                <IconShare size={15} />
+                <span>공유하기</span>
+              </button>
+            </div>
+          </section>
+
+          {showSavedNotes ? (
+            <section
+              id="reveal-saved-notes-panel"
+              ref={savedNotesRef}
+              className="saved-notes-section"
+              aria-label="이 기기에 모인 한 줄 기록"
+            >
+              <h3 className="saved-notes-heading num-tabular">
+                내 한 줄 기록 ({savedNotes.length})
+              </h3>
+              {savedNotes.length > 0 ? (
+                <ul className="saved-notes-list">
+                  {savedNotes.slice(0, 8).map((item) => (
+                    <li key={`${item.artifact_id}-${item.saved_at}`} className="saved-note-item">
+                      <p className="saved-note-text">{item.note}</p>
+                      <p className="saved-note-meta num-tabular">
+                        {item.title} · {item.duration_label} · {item.saved_at}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <p className="caption-sub">
+                  아직 저장된 한 줄 기록이 없습니다. 위 입력창에 짧은 인상을 남겨 보세요.
+                </p>
+              )}
+            </section>
+          ) : null}
         </div>
 
         <LocalCollectionSummary
@@ -274,24 +384,6 @@ export function StepRevealStory({
           refreshKey={savedNotes.length}
           hideNotesToggle
         />
-
-        {savedNotes.length > 0 ? (
-          <section className="saved-notes-section" aria-label="이 기기에 모인 한 줄 기록">
-            <h3 className="saved-notes-heading num-tabular">
-              모이는 한 줄 기록 ({savedNotes.length})
-            </h3>
-            <ul className="saved-notes-list">
-              {savedNotes.slice(0, 5).map((item) => (
-                <li key={`${item.artifact_id}-${item.saved_at}`} className="saved-note-item">
-                  <p className="saved-note-text">{item.note}</p>
-                  <p className="saved-note-meta num-tabular">
-                    {item.title} · {item.duration_label} · {item.saved_at}
-                  </p>
-                </li>
-              ))}
-            </ul>
-          </section>
-        ) : null}
       </div>
     </motion.section>
   );

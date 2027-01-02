@@ -8,6 +8,7 @@
 
 import * as Dialog from "@radix-ui/react-dialog";
 import { motion } from "motion/react";
+import { IconLightbulb } from "./MuseumIcons";
 
 interface HintDialogProps {
   open: boolean;
@@ -39,6 +40,7 @@ export function HintDialog({
             transition={{ duration: 0.2, ease: "easeOut" }}
             className="dialog-inner"
           >
+            <div className="sheet-handle" aria-hidden="true" />
             <div className="top-bar">
               <Dialog.Title className="step-label">그림자 찾기 힌트</Dialog.Title>
               <Dialog.Close asChild>
@@ -74,7 +76,8 @@ export function HintDialog({
             <div className="action-stack">
               {!showLocation && location ? (
                 <button type="button" className="btn-primary" onClick={onRevealLocation}>
-                  2단계 위치 힌트 더 보기
+                  <IconLightbulb size={16} />
+                  <span>2단계 위치 힌트 더 보기</span>
                 </button>
               ) : null}
               <Dialog.Close asChild>

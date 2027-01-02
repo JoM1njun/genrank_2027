@@ -25,17 +25,12 @@ import type {
   MissingReportResult,
 } from "@/lib/server/snapshot-store";
 import { AttributionFooter } from "./AttributionFooter";
+import { DataStateNotice } from "./DataStateNotice";
 import { HintDialog } from "./HintDialog";
 import { recordArtifactSeenForWeek } from "./LocalCollectionSummary";
 import { MissingConfirmDialog } from "./MissingConfirmDialog";
 import { OneMinuteTrialDialog } from "./OneMinuteTrialDialog";
 import { ShareSheetDialog } from "./ShareSheetDialog";
-import {
-  ApiErrorNotice,
-  EmptyCandidateNotice,
-  SlowLoadingNotice,
-  StatusBanner,
-} from "./StatusFeedback";
 import { StepFaceDown } from "./StepFaceDown";
 import { type RoomFilterValue, StepOneArtifact } from "./StepOneArtifact";
 import { StepRevealStory } from "./StepRevealStory";
@@ -76,14 +71,25 @@ function addSeenId(id: string): string[] {
 interface OneArtifactExperienceProps {
   initialDraw: DrawSuccessPayload | DrawShortagePayload;
   initialInviteId?: string | null;
+  initialRoom?: string | null;
+}
+
+function toValidRoomFilter(raw: string | null | undefined): RoomFilterValue {
+  if (raw === "청자실" || raw === "분청사기·백자실") {
+    return raw;
+  }
+  return "all";
 }
 
 export function OneArtifactExperience({
   initialDraw,
   initialInviteId = null,
+  initialRoom = null,
 }: OneArtifactExperienceProps) {
   const [step, setStep] = useState<ExperienceStep>("discover");
-  const [selectedRoom, setSelectedRoom] = useState<RoomFilterValue>("all");
+  const [selectedRoom, setSelectedRoom] = useState<RoomFilterValue>(() =>
+    toValidRoomFilter(initialRoom)
+  );
   const [hintLevel, setHintLevel] = useState<0 | 1 | 2>(0);
 
   const [drawData, setDrawData] = useState<DrawSuccessPayload | null>(
@@ -376,8 +382,13 @@ export function OneArtifactExperience({
 
   const handleDrawNext = () => {
     const nextSeen = drawData ? addSeenId(drawData.artifact_id) : readSeenIds();
+    const targetRoom: RoomFilterValue =
+      drawData?.gallery_name === "청자실" || drawData?.gallery_name === "분청사기·백자실"
+        ? drawData.gallery_name
+        : selectedRoom;
+    setSelectedRoom(targetRoom);
     timer.resetForArtifact(false);
-    void fetchDraw({ room: selectedRoom, relax: "none", customSeen: nextSeen });
+    void fetchDraw({ room: targetRoom, relax: "none", customSeen: nextSeen });
   };
 
   const activeWeekStart =
@@ -385,11 +396,27 @@ export function OneArtifactExperience({
     drawData?.week_start ??
     shortageData?.week_start ??
     GENRANK_ATTRIBUTION.baselineWeekStart;
-  const activeSourceUrl =
-    revealData?.source_question_url ??
-    drawData?.source_question_url ??
-    shortageData?.source_question_url;
+  const activeDataMeta =
+    revealData?.data_meta ??
+    drawData?.data_meta ??
+    shortageData?.data_meta ??
+    initialDraw.data_meta;
+  const lastSyncedAt = activeDataMeta?.last_synced_at ?? null;
+  const isLiveApiDegraded =
+    activeDataMeta?.fallback_reason === "network_or_timeout" ||
+    activeDataMeta?.fallback_reason === "http_4xx" ||
+    activeDataMeta?.fallback_reason === "http_5xx";
   const gapReportHref = `/gap/nmk/${encodeURIComponent(activeWeekStart)}`;
+
+  const handleSwitchOtherRoom = () => {
+    const nextRoom: RoomFilterValue =
+      selectedRoom === "all"
+        ? "청자실"
+        : selectedRoom === "청자실"
+          ? "분청사기·백자실"
+          : "all";
+    handleChangeRoom(nextRoom);
+  };
 
   const displayDuration = overrideDuration
     ? formatGazingDuration(overrideDuration.totalMs, overrideDuration.includedScreenOff)
@@ -406,7 +433,10 @@ export function OneArtifactExperience({
         : "열리는 이야기";
 
   const showNonBlockingBanner =
-    step === "discover" && Boolean(drawData) && (drawSlow || Boolean(drawError));
+    step === "discover" &&
+    !drawLoading &&
+    Boolean(drawData) &&
+    (Boolean(drawError) || isLiveApiDegraded);
 
   return (
     <main
@@ -414,7 +444,7 @@ export function OneArtifactExperience({
       data-theme={step === "facedown" ? "dark" : undefined}
     >
       <header className="floating-header">
-        <span className="step-label">{headerTitle}</span>
+        <span className="step-label step-label-active">{headerTitle}</span>
         <div className="top-bar-actions">
           {step === "discover" ? (
             <Link href={gapReportHref} className="subtle-link subtle-link-accent">
@@ -443,46 +473,54 @@ export function OneArtifactExperience({
 
       <div className="shell-body">
         {showNonBlockingBanner ? (
-          <StatusBanner
-            tone={drawError ? "error" : "slow"}
+          <DataStateNotice
+            state={drawError ? "error" : "slow"}
+            layout="banner"
             message={
               drawError ??
-              "선택한 조건으로 새 후보를 불러오는 중 응답이 평소보다 느립니다."
+              "실시간 GenRank API 응답이 지연되어 마지막 정상 스냅샷 기준으로 안내하고 있습니다."
             }
+            lastSyncedAt={lastSyncedAt}
+            measuredWeek={activeWeekStart}
             onRetry={() => void fetchDraw()}
-            alternateAction={
-              selectedRoom !== "all"
-                ? {
-                    label: "열린 전시실 전체",
-                    onClick: () => handleChangeRoom("all"),
-                  }
-                : undefined
-            }
-            onFallback={() => setTrialOpen(true)}
+            retryLabel="다시 불러오기"
+            onSwitchRoom={handleSwitchOtherRoom}
+            switchRoomLabel="다른 전시실 보기"
+            secondaryAction={{
+              label: "1분 체험",
+              onClick: () => setTrialOpen(true),
+            }}
           />
         ) : null}
 
-        {drawLoading && !drawData ? (
-          <SlowLoadingNotice
+        {drawLoading && step === "discover" ? (
+          <DataStateNotice
+            state="loading"
+            skeletonVariant="discover"
+            title="오늘의 한 점을 고르고 있습니다"
             isSlow={drawSlow}
-            onCancelRetry={() => void fetchDraw()}
-            onAlternateRoom={
-              selectedRoom !== "all" ? () => handleChangeRoom("all") : undefined
-            }
-            onFallbackTrial={() => setTrialOpen(true)}
+            lastSyncedAt={lastSyncedAt}
+            measuredWeek={activeWeekStart}
+            onRetry={() => void fetchDraw()}
+            retryLabel="다시 불러오기"
+            onSwitchRoom={handleSwitchOtherRoom}
+            switchRoomLabel="다른 전시실 보기"
+            secondaryAction={{
+              label: "지금 여기서 1분 해 보기",
+              onClick: () => setTrialOpen(true),
+            }}
           />
         ) : drawError && !drawData && !shortageData ? (
-          <ApiErrorNotice
+          <DataStateNotice
+            state="error"
+            title="전시실 후보를 불러오지 못했습니다"
             message={drawError}
+            lastSyncedAt={lastSyncedAt}
+            measuredWeek={activeWeekStart}
             onRetry={() => void fetchDraw()}
-            alternateRoomAction={
-              selectedRoom !== "all"
-                ? {
-                    label: "열린 전시실 전체에서 고르기",
-                    onClick: () => handleChangeRoom("all"),
-                  }
-                : undefined
-            }
+            retryLabel="다시 불러오기"
+            onSwitchRoom={handleSwitchOtherRoom}
+            switchRoomLabel="다른 전시실 보기"
             secondaryAction={{
               label: "지금 여기서 1분 해 보기",
               onClick: () => setTrialOpen(true),
@@ -506,27 +544,34 @@ export function OneArtifactExperience({
                   onOpenOneMinuteTrial={() => setTrialOpen(true)}
                 />
               ) : shortageData ? (
-                <EmptyCandidateNotice
+                <DataStateNotice
                   key="shortage"
+                  state="empty"
+                  title="지금 조건에 맞는 새 후보가 없습니다"
                   message={shortageData.message}
+                  lastSyncedAt={lastSyncedAt}
+                  measuredWeek={activeWeekStart}
                   relaxationOptions={shortageData.relaxation_options}
                   onSelectRelaxation={handleSelectRelaxation}
+                  onSwitchRoom={handleSwitchOtherRoom}
+                  switchRoomLabel="다른 전시실 보기"
                   onRetry={() => void fetchDraw()}
+                  retryLabel="다시 불러오기"
                   gapReportHref={gapReportHref}
+                  gapReportLabel="이번 주 빈틈 리포트에서 근거 보기"
                 />
               ) : (
-                <ApiErrorNotice
+                <DataStateNotice
                   key="empty-error"
-                  message="전시실 후보를 찾을 수 없습니다."
+                  state="error"
+                  title="전시실 후보를 불러오지 못했습니다"
+                  message="전시실 후보를 찾을 수 없습니다. 다시 불러오거나 다른 전시실을 선택해 주세요."
+                  lastSyncedAt={lastSyncedAt}
+                  measuredWeek={activeWeekStart}
                   onRetry={() => void fetchDraw()}
-                  alternateRoomAction={
-                    selectedRoom !== "all"
-                      ? {
-                          label: "열린 전시실 전체에서 고르기",
-                          onClick: () => handleChangeRoom("all"),
-                        }
-                      : undefined
-                  }
+                  retryLabel="다시 불러오기"
+                  onSwitchRoom={handleSwitchOtherRoom}
+                  switchRoomLabel="다른 전시실 보기"
                   secondaryAction={{
                     label: "지금 여기서 1분 해 보기",
                     onClick: () => setTrialOpen(true),
@@ -553,6 +598,9 @@ export function OneArtifactExperience({
                 loading={revealLoading}
                 isSlow={revealSlow}
                 errorMessage={revealError}
+                lastSyncedAt={lastSyncedAt}
+                currentGalleryName={drawData?.gallery_name ?? null}
+                gapReportHref={gapReportHref}
                 formattedDuration={displayDuration}
                 includedScreenOff={displayScreenOff}
                 weekStart={activeWeekStart}
@@ -584,7 +632,7 @@ export function OneArtifactExperience({
 
       <AttributionFooter
         weekStart={activeWeekStart}
-        sourceQuestionUrl={activeSourceUrl}
+        showCategoryLink={step === "discover"}
       />
 
       {drawData ? (

@@ -8,6 +8,7 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { motion } from "motion/react";
 import { useEffect, useState } from "react";
+import { IconCopy, IconShare } from "./MuseumIcons";
 
 interface ShareSheetDialogProps {
   open: boolean;
@@ -82,6 +83,7 @@ export function ShareSheetDialog({
             transition={{ duration: 0.2, ease: "easeOut" }}
             className="dialog-inner"
           >
+            <div className="sheet-handle" aria-hidden="true" />
             <div className="top-bar">
               <Dialog.Title className="step-label">다음 사람에게 건네기</Dialog.Title>
               <Dialog.Close asChild>
@@ -123,7 +125,8 @@ export function ShareSheetDialog({
 
             <div className="action-stack">
               <button type="button" className="btn-primary" onClick={() => void handleCopy()}>
-                그림자 초대 링크 복사
+                <IconCopy size={16} />
+                <span>그림자 초대 링크 복사</span>
               </button>
               {canNativeShare ? (
                 <button
@@ -131,7 +134,8 @@ export function ShareSheetDialog({
                   className="btn-secondary"
                   onClick={() => void handleNativeShare()}
                 >
-                  기기 공유 시트로 보내기
+                  <IconShare size={16} />
+                  <span>기기 공유 시트로 보내기</span>
                 </button>
               ) : null}
             </div>

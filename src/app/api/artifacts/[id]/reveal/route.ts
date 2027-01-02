@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getArtifactReveal } from "@/lib/server/snapshot-store";
+import { getArtifactRevealHybrid } from "@/lib/server/snapshot-store";
 
 export const dynamic = "force-dynamic";
 
@@ -26,7 +26,7 @@ export async function GET(_request: NextRequest, context: RouteContext) {
     );
   }
 
-  const reveal = getArtifactReveal(artifactId);
+  const reveal = await getArtifactRevealHybrid(artifactId);
   if (!reveal) {
     return NextResponse.json(
       {

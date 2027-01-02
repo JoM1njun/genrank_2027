@@ -1,12 +1,32 @@
 /**
- * 공통 출처 표기, GenRank.com 세부 링크 및 404 방어 유틸리티
+ * 공통 출처 표기 및 측정 주 계산 유틸리티
  *
- * 기준 문서: docs/spec-one-artifact.md (2차본 기획서 8절 표기 규칙)
- * - 모든 수치/통계 옆에 측정 주와 검증된 GenRank 세부 링크(질문·카테고리·브랜드·한국어 인덱스)를 표기한다.
- * - 외부 상세 경로가 비어 있거나 상대 경로·만료·시드 임시 경로·404 응답 대상이면
- *   404 링크 노출을 차단하고 유효한 GenRank 허브 페이지 또는 측정 주·출처 안전 폴백으로 전환한다.
- * - 모든 화면 하단 고정 슬롯에 "출처 GenRank.com"을 표기한다.
+ * 기준 문서: agent.md 5절 · DESIGN.md 1.1절 · docs/spec-one-artifact.md
+ * - GenRank.com URL 검증·404 방어·폴백 규칙은 src/lib/genrankLinks.ts로 중앙화한다.
+ * - 모든 화면 하단 고정 슬롯에 "측정 주 YYYY-MM-DD · 출처 GenRank.com"을 표기한다.
+ * - 데이터 검증·상세 영역(/artifact/[id], /gap/[museum]/[week], /gaps/[week])에
+ *   측정 주와 카테고리·질문·브랜드/지수·뉴스룸 상세 링크를 안전하게 묶어 배치한다.
  */
+
+import {
+  GENRANK_DETAIL_URL_BUILDERS,
+  GENRANK_HUB_URLS,
+  resolveFooterCategoryLink,
+  resolveGenRankDetailLinks,
+  resolveSafeGenRankUrl,
+  resolveSafeSourceQuestionUrl,
+  type GenRankLinkKind,
+  type GenRankResolvedLink,
+} from "./genrankLinks.ts";
+
+export {
+  GENRANK_DETAIL_URL_BUILDERS,
+  GENRANK_HUB_URLS,
+  resolveFooterCategoryLink,
+  resolveGenRankDetailLinks,
+  resolveSafeGenRankUrl,
+  resolveSafeSourceQuestionUrl,
+};
 
 export const GENRANK_ATTRIBUTION = {
   /** 화면 하단 고정 표기 문구 */
@@ -14,11 +34,15 @@ export const GENRANK_ATTRIBUTION = {
   /** 브랜드명 */
   siteName: "GenRank.com",
   /** 공식 사이트 URL */
-  siteUrl: "https://www.genrank.com",
-  /** 한국어 인덱스 URL */
-  koreanIndexUrl: "https://www.genrank.com/ko-kr",
+  siteUrl: GENRANK_HUB_URLS.home,
+  /** 한국어 지수 URL */
+  koreanIndexUrl: GENRANK_HUB_URLS.koreanIndex,
+  /** AI 가시성 지수 URL */
+  indexUrl: GENRANK_HUB_URLS.index,
+  /** 뉴스룸 URL */
+  newsroomUrl: GENRANK_HUB_URLS.newsroom,
   /** 카테고리별 AI 순위 허브 URL */
-  categoriesUrl: "https://www.genrank.com/categories",
+  categoriesUrl: GENRANK_HUB_URLS.categories,
   /** 측정 주 접두어 */
   weekPrefix: "측정 주",
   /** 하단 표기 구분자 */
@@ -26,7 +50,7 @@ export const GENRANK_ATTRIBUTION = {
   /** 원문 링크 기본 라벨 */
   sourceLinkLabel: "원본 질문 보기",
   /** 원문 상세 경로 미확정/만료 시 안전한 대체 안내 문구 */
-  sourceFallbackNote: "상세 질문 경로 404 방지 폴백 적용 · GenRank.com 기준 데이터",
+  sourceFallbackNote: "상위 카테고리·지수/뉴스룸 링크로 안전 연결 · GenRank.com 기준 데이터",
   /** 주간 스냅샷 갱신 일정 안내 */
   refreshScheduleLabel: "매주 월요일 스냅샷 갱신 (일요일 무료 한도 보호)",
   /** 기획서 기준 초기 측정 시작 주 (2026-12-20, 일요일 기준 주 시작일) */
@@ -34,36 +58,28 @@ export const GENRANK_ATTRIBUTION = {
 } as const;
 
 export const GENRANK_DETAIL_HUB_URLS = {
-  home: GENRANK_ATTRIBUTION.siteUrl,
-  koreanIndex: GENRANK_ATTRIBUTION.koreanIndexUrl,
-  categories: GENRANK_ATTRIBUTION.categoriesUrl,
-  categoryDetail: (slug: string) =>
-    `https://www.genrank.com/ko-kr/c/${encodeURIComponent(slug.trim())}`,
-  brandDetail: (slug: string) =>
-    `https://www.genrank.com/b/${encodeURIComponent(slug.trim())}`,
+  home: GENRANK_HUB_URLS.home,
+  koreanIndex: GENRANK_HUB_URLS.koreanIndex,
+  index: GENRANK_HUB_URLS.index,
+  newsroom: GENRANK_HUB_URLS.newsroom,
+  categories: GENRANK_HUB_URLS.categories,
+  categoryDetail: GENRANK_DETAIL_URL_BUILDERS.categoryDetail,
+  brandDetail: GENRANK_DETAIL_URL_BUILDERS.brandDetail,
 } as const;
 
-const ALLOWED_GENRANK_HOSTS = new Set(["www.genrank.com", "genrank.com"]);
+export type GenRankReferenceLinkKind = GenRankLinkKind;
 
-const INVALID_OR_EXPIRED_PATH_PATTERNS: RegExp[] = [
-  /^\/questions\/korea-museum-recommendation\/?$/i,
-  /(?:^|\/)(?:placeholder|example|dummy|sample|todo|undefined|null|404|not-found)(?:\/|$)/i,
-];
-
-export type GenRankReferenceLinkKind = "question" | "category" | "brand" | "index";
-
-export interface GenRankReferenceLink {
-  kind: GenRankReferenceLinkKind;
-  label: string;
-  url: string;
-  verified: boolean;
-}
+export type GenRankReferenceLink = GenRankResolvedLink;
 
 export interface MetricAttribution {
   /** 측정 주 시작일 (YYYY-MM-DD) */
   measuredWeek: string;
   /** 화면 표시용 측정 주 텍스트 (예: "측정 주 2026-12-20") */
   measuredWeekLabel: string;
+  /** 고정 출처 문구 ("출처 GenRank.com") */
+  creditLabel: typeof GENRANK_ATTRIBUTION.footerLabel;
+  /** 공식 출처 URL */
+  creditUrl: typeof GENRANK_ATTRIBUTION.siteUrl;
   /** 검증된 외부 원본 질문 상세 URL (유효하지 않으면 null -> 안전 폴백 표시) */
   sourceQuestionUrl: string | null;
   /** 검증된 외부 원본 질문 링크 보유 여부 */
@@ -74,7 +90,7 @@ export interface MetricAttribution {
   sourceFallbackNote: string;
   /** 스냅샷 갱신 일정 안내 */
   refreshScheduleLabel: string;
-  /** 404 검증을 통과한 GenRank.com 세부 출처 링크 목록 (질문/카테고리/브랜드/한국어 인덱스) */
+  /** 404 검증 및 안전 폴백을 통과한 GenRank.com 세부 출처 링크 목록 */
   referenceLinks: GenRankReferenceLink[];
 }
 
@@ -89,8 +105,10 @@ export interface FooterAttributionSlot {
   creditUrl: typeof GENRANK_ATTRIBUTION.siteUrl;
   /** 카테고리 허브 세부 링크 */
   categoriesUrl: typeof GENRANK_ATTRIBUTION.categoriesUrl;
-  /** 한국어 인덱스 세부 링크 */
+  /** 한국어 지수 세부 링크 */
   koreanIndexUrl: typeof GENRANK_ATTRIBUTION.koreanIndexUrl;
+  /** 뉴스룸 세부 링크 */
+  newsroomUrl: typeof GENRANK_ATTRIBUTION.newsroomUrl;
   /** 단일 줄 결합 텍스트 (예: "측정 주 2026-12-20 · 출처 GenRank.com") */
   combinedText: string;
 }
@@ -103,80 +121,8 @@ function pad2(value: number): string {
 }
 
 /**
- * GenRank.com 외부 URL 공통 검증 헬퍼
- * - 허용 호스트(www.genrank.com / genrank.com), http(s) 스킴, 임시/만료/404 패턴,
- *   서버 404 검증 캐시(invalidUrls)를 일괄 검사한다.
- */
-export function resolveSafeGenRankUrl(
-  rawUrl: string | null | undefined,
-  options?: {
-    allowRootPath?: boolean;
-    isLiveVerified?: boolean;
-    invalidUrls?: ReadonlySet<string>;
-  }
-): string | null {
-  if (options?.isLiveVerified === false) {
-    return null;
-  }
-  if (!rawUrl || typeof rawUrl !== "string") {
-    return null;
-  }
-
-  const trimmed = rawUrl.trim();
-  if (!trimmed || trimmed.startsWith("/") || trimmed.startsWith(".")) {
-    return null;
-  }
-
-  let parsed: URL;
-  try {
-    parsed = new URL(trimmed);
-  } catch {
-    return null;
-  }
-
-  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
-    return null;
-  }
-
-  if (!ALLOWED_GENRANK_HOSTS.has(parsed.hostname.toLowerCase())) {
-    return null;
-  }
-
-  const pathname = parsed.pathname.trim();
-  if (!options?.allowRootPath && /^\/?$/.test(pathname)) {
-    return null;
-  }
-
-  if (INVALID_OR_EXPIRED_PATH_PATTERNS.some((pattern) => pattern.test(pathname))) {
-    return null;
-  }
-
-  const normalized = parsed.toString();
-  if (options?.invalidUrls?.has(normalized)) {
-    return null;
-  }
-
-  return normalized;
-}
-
-/**
- * 외부 GenRank 원본 질문 상세 URL을 검증한다.
- * - 루트 경로(/), 임시·만료 패턴, 404 확인 URL을 차단한다.
- */
-export function resolveSafeSourceQuestionUrl(
-  rawUrl: string | null | undefined,
-  options?: { isLiveVerified?: boolean; invalidUrls?: ReadonlySet<string> }
-): string | null {
-  return resolveSafeGenRankUrl(rawUrl, {
-    allowRootPath: false,
-    isLiveVerified: options?.isLiveVerified,
-    invalidUrls: options?.invalidUrls,
-  });
-}
-
-/**
- * 리포트·유물 화면에서 홈 링크에만 머무르지 않도록 유효한 GenRank.com 세부 링크 묶음을 조립한다.
- * - 404로 확인된 외부 URL(invalidUrls)은 자동 제외하고 유효 허브 페이지로 안전 폴백한다.
+ * 리포트·유물 상세 영역에서 사용할 GenRank.com 세부 링크 묶음을 조립한다.
+ * (검증·404 방어·상위 카테고리/지수/뉴스룸 폴백은 src/lib/genrankLinks.ts에 위임)
  */
 export function buildGenRankReferenceLinks(params: {
   sourceQuestionUrl?: string | null;
@@ -186,83 +132,7 @@ export function buildGenRankReferenceLinks(params: {
   isLiveVerified?: boolean;
   invalidUrls?: ReadonlySet<string>;
 }): GenRankReferenceLink[] {
-  const links: GenRankReferenceLink[] = [];
-  const seenUrls = new Set<string>();
-
-  const pushUnique = (item: GenRankReferenceLink) => {
-    if (seenUrls.has(item.url)) return;
-    seenUrls.add(item.url);
-    links.push(item);
-  };
-
-  const verifiedQuestion = resolveSafeSourceQuestionUrl(params.sourceQuestionUrl, {
-    isLiveVerified: params.isLiveVerified,
-    invalidUrls: params.invalidUrls,
-  });
-  if (verifiedQuestion) {
-    pushUnique({
-      kind: "question",
-      label: GENRANK_ATTRIBUTION.sourceLinkLabel,
-      url: verifiedQuestion,
-      verified: true,
-    });
-  }
-
-  const verifiedCategory = resolveSafeGenRankUrl(params.categoryUrl, {
-    allowRootPath: false,
-    isLiveVerified: params.isLiveVerified,
-    invalidUrls: params.invalidUrls,
-  });
-  if (verifiedCategory) {
-    pushUnique({
-      kind: "category",
-      label: "박물관·문화 카테고리 순위",
-      url: verifiedCategory,
-      verified: true,
-    });
-  } else {
-    const safeCategoriesHub = resolveSafeGenRankUrl(GENRANK_DETAIL_HUB_URLS.categories, {
-      allowRootPath: false,
-      invalidUrls: params.invalidUrls,
-    });
-    if (safeCategoriesHub) {
-      pushUnique({
-        kind: "category",
-        label: "GenRank 카테고리 순위",
-        url: safeCategoriesHub,
-        verified: false,
-      });
-    }
-  }
-
-  const verifiedBrand = resolveSafeGenRankUrl(params.brandUrl, {
-    allowRootPath: false,
-    isLiveVerified: params.isLiveVerified,
-    invalidUrls: params.invalidUrls,
-  });
-  if (verifiedBrand) {
-    pushUnique({
-      kind: "brand",
-      label: params.brandLabel ? `${params.brandLabel} 브랜드 가시성` : "기관 브랜드 가시성",
-      url: verifiedBrand,
-      verified: true,
-    });
-  }
-
-  const safeKoreanIndex = resolveSafeGenRankUrl(GENRANK_DETAIL_HUB_URLS.koreanIndex, {
-    allowRootPath: false,
-    invalidUrls: params.invalidUrls,
-  });
-  if (safeKoreanIndex) {
-    pushUnique({
-      kind: "index",
-      label: "GenRank 한국어 인덱스",
-      url: safeKoreanIndex,
-      verified: false,
-    });
-  }
-
-  return links;
+  return resolveGenRankDetailLinks(params).links;
 }
 
 /**
@@ -330,12 +200,13 @@ export function createFooterAttributionSlot(
     creditUrl: GENRANK_ATTRIBUTION.siteUrl,
     categoriesUrl: GENRANK_ATTRIBUTION.categoriesUrl,
     koreanIndexUrl: GENRANK_ATTRIBUTION.koreanIndexUrl,
+    newsroomUrl: GENRANK_ATTRIBUTION.newsroomUrl,
     combinedText: `${measuredWeekLabel}${GENRANK_ATTRIBUTION.separator}${GENRANK_ATTRIBUTION.footerLabel}`,
   };
 }
 
 /**
- * 숫자/통계 옆에 부착하는 측정 주 및 GenRank 세부 링크 메타데이터를 생성한다.
+ * 데이터 검증·상세 영역에 부착하는 측정 주, 출처 및 GenRank 세부 링크 메타데이터를 생성한다.
  */
 export function createMetricAttribution(params: {
   measuredWeek: string;
@@ -347,13 +218,8 @@ export function createMetricAttribution(params: {
   isLiveVerified?: boolean;
   invalidUrls?: ReadonlySet<string>;
 }): MetricAttribution {
-  const verifiedUrl = resolveSafeSourceQuestionUrl(params.sourceQuestionUrl, {
-    isLiveVerified: params.isLiveVerified,
-    invalidUrls: params.invalidUrls,
-  });
-
-  const referenceLinks = buildGenRankReferenceLinks({
-    sourceQuestionUrl: verifiedUrl,
+  const resolved = resolveGenRankDetailLinks({
+    sourceQuestionUrl: params.sourceQuestionUrl,
     categoryUrl: params.categoryUrl,
     brandUrl: params.brandUrl,
     brandLabel: params.brandLabel,
@@ -364,11 +230,13 @@ export function createMetricAttribution(params: {
   return {
     measuredWeek: params.measuredWeek,
     measuredWeekLabel: formatMeasurementWeekLabel(params.measuredWeek),
-    sourceQuestionUrl: verifiedUrl,
-    hasVerifiedSourceUrl: verifiedUrl !== null,
+    creditLabel: GENRANK_ATTRIBUTION.footerLabel,
+    creditUrl: GENRANK_ATTRIBUTION.siteUrl,
+    sourceQuestionUrl: resolved.verifiedQuestionUrl,
+    hasVerifiedSourceUrl: resolved.verifiedQuestionUrl !== null,
     sourceLinkLabel: params.sourceLinkLabel ?? GENRANK_ATTRIBUTION.sourceLinkLabel,
     sourceFallbackNote: GENRANK_ATTRIBUTION.sourceFallbackNote,
     refreshScheduleLabel: GENRANK_ATTRIBUTION.refreshScheduleLabel,
-    referenceLinks,
+    referenceLinks: resolved.links,
   };
 }

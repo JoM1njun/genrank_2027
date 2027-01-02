@@ -16,6 +16,7 @@ export async function GET() {
   const report = await getWeeklyGapReportHybrid("latest");
   const primaryMeta =
     report.status === "ok" ? report.data.museums[0]?.genrank_meta ?? null : null;
+  const dataMeta = report.status === "ok" ? report.data.data_meta : null;
 
   return NextResponse.json(
     {
@@ -24,6 +25,7 @@ export async function GET() {
       attribution: GENRANK_ATTRIBUTION.footerLabel,
       api_domain: GENRANK_LIVE_DEFAULTS.apiDomain,
       api_endpoints: GENRANK_LIVE_DEFAULTS.apiPaths,
+      data_meta: dataMeta,
       sync_meta: primaryMeta ? toPublicSyncMetaSummary(primaryMeta) : null,
     },
     {

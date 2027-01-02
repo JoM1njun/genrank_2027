@@ -6,7 +6,7 @@
  * - 무료 쿼터 및 레이트리밋(429) 보호를 위해 URL당 6시간 캐시·1.5초 타임아웃·요청당 최대 3건만 검증한다.
  */
 
-import { resolveSafeGenRankUrl } from "../attribution.ts";
+import { resolveSafeGenRankUrl } from "../genrankLinks.ts";
 
 interface UrlHealthEntry {
   status: "ok" | "not_found" | "indeterminate";
@@ -18,7 +18,7 @@ const CACHE_TTL_OK_MS = 6 * 60 * 60 * 1000; // 6시간
 const CACHE_TTL_404_MS = 60 * 60 * 1000; // 1시간
 const CACHE_TTL_INDETERMINATE_MS = 10 * 60 * 1000; // 10분
 const HEAD_TIMEOUT_MS = 1500;
-const MAX_PROBES_PER_CALL = 3;
+const MAX_PROBES_PER_CALL = 6;
 
 const urlHealthCache = new Map<string, UrlHealthEntry>();
 

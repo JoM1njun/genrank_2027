@@ -1,7 +1,11 @@
-import type { GenRankSyncMetadata } from "@/lib/server/genrank-live";
+import type {
+  GenRankSyncMetadata,
+  ResponseDataMeta,
+} from "@/lib/server/genrank-live";
 
 interface DataEvidenceBadgeProps {
   meta: GenRankSyncMetadata;
+  dataMeta?: ResponseDataMeta;
 }
 
 /**
@@ -24,23 +28,32 @@ function formatSyncTimestampCompactKst(iso: string): string {
 /**
  * GenRank.com API 하이브리드 연결 증빙 컴팩트 메타 스트립 (스포일러·API 키 노출 0건)
  */
-export function DataEvidenceBadge({ meta }: DataEvidenceBadgeProps) {
+export function DataEvidenceBadge({ meta, dataMeta }: DataEvidenceBadgeProps) {
   const dDayLabel =
     meta.days_until_next_refresh <= 0
       ? "오늘 갱신"
       : `D-${meta.days_until_next_refresh}`;
   const isLive = meta.source_mode === "live-api";
+  const cacheLabel = dataMeta?.cache_source_label ?? meta.cache_source_label;
+  const queriedAt = dataMeta?.queried_at ?? meta.queried_at;
+  const measuredWeek = dataMeta?.measured_week ?? meta.week_start;
 
   return (
-    <div className="meta-evidence-strip" aria-label="GenRank 데이터 동기화 근거">
+    <div className="meta-evidence-strip" aria-label="GenRank 데이터 동기화 및 조회 근거">
       <span className={isLive ? "status-pill status-pill-open" : "status-pill status-pill-neutral"}>
         <span
           className={isLive ? "status-dot status-dot-open" : "status-dot status-dot-neutral"}
           aria-hidden="true"
         />
-        {meta.source_mode_label}
+        {cacheLabel}
       </span>
-      <span className="meta-evidence-item num-tabular">측정 주 {meta.week_start}</span>
+      <span className="meta-evidence-item num-tabular">측정 주 {measuredWeek}</span>
+      <span className="meta-evidence-sep" aria-hidden="true">
+        ·
+      </span>
+      <span className="meta-evidence-item num-tabular">
+        조회 {formatSyncTimestampCompactKst(queriedAt)}
+      </span>
       <span className="meta-evidence-sep" aria-hidden="true">
         ·
       </span>
@@ -51,7 +64,7 @@ export function DataEvidenceBadge({ meta }: DataEvidenceBadgeProps) {
         ·
       </span>
       <span className="meta-evidence-item num-tabular">
-        동기화 {formatSyncTimestampCompactKst(meta.last_synced_at)} · 다음 갱신 {dDayLabel}
+        스냅샷 {formatSyncTimestampCompactKst(meta.last_synced_at)} · 다음 갱신 {dDayLabel}
       </span>
     </div>
   );

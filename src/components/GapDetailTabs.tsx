@@ -2,10 +2,9 @@
 
 import Link from "next/link";
 import { useId, useRef, useState } from "react";
-import {
-  GENRANK_ATTRIBUTION,
-  resolveSafeSourceQuestionUrl,
-} from "@/lib/attribution";
+import { GENRANK_ATTRIBUTION } from "@/lib/attribution";
+import { resolveSafeSourceQuestionUrl } from "@/lib/genrankLinks";
+import { DataStateNotice } from "./DataStateNotice";
 
 export interface GapMentionedItem {
   name: string;
@@ -29,6 +28,7 @@ export interface GapSampleOpenArtifact {
 
 interface GapDetailTabsProps {
   measuredWeekLabel: string;
+  lastSyncedAt?: string | null;
   aiMentionedArtifacts: GapMentionedItem[];
   closedGalleries: GapClosedGalleryItem[];
   openTargetGalleries: string[];
@@ -48,6 +48,7 @@ const TAB_ORDER: TabKey[] = ["mentioned", "closed", "open"];
  */
 export function GapDetailTabs({
   measuredWeekLabel,
+  lastSyncedAt,
   aiMentionedArtifacts,
   closedGalleries,
   openTargetGalleries,
@@ -159,49 +160,54 @@ export function GapDetailTabs({
         <p className="gap-panel-lead">
           AI 추천 답변에 이미 등장해 이번 주 후보에서 제외한 유물입니다.
         </p>
-        <ul className="gap-compact-list">
-          {aiMentionedArtifacts.map((artifact) => {
-            const verifiedUrl = resolveSafeSourceQuestionUrl(
-              artifact.source_question_urls?.[0]
-            );
-            return (
-              <li key={artifact.name} className="gap-compact-row">
-                <div className="gap-compact-top">
-                  <span className="gap-row-title">{artifact.name}</span>
-                  <span className="status-pill status-pill-neutral">
-                    <span className="status-dot status-dot-neutral" aria-hidden="true" />
-                    후보 제외
-                  </span>
-                </div>
-                <div className="gap-compact-meta num-tabular">
-                  <span>
-                    {artifact.mention_count}회 언급 · {measuredWeekLabel}
-                  </span>
-                  <span aria-hidden="true">·</span>
-                  {verifiedUrl ? (
-                    <a
-                      href={verifiedUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="gap-row-link"
-                    >
-                      {GENRANK_ATTRIBUTION.sourceLinkLabel}
-                    </a>
-                  ) : (
-                    <a
-                      href={GENRANK_ATTRIBUTION.categoriesUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="gap-row-link"
-                    >
-                      GenRank 카테고리 순위
-                    </a>
-                  )}
-                </div>
-              </li>
-            );
-          })}
-        </ul>
+        {aiMentionedArtifacts.length === 0 ? (
+          <DataStateNotice
+            state="empty"
+            layout="banner"
+            message="이번 측정 주에 집계된 AI 언급 유물 목록이 비어 있습니다."
+            lastSyncedAt={lastSyncedAt}
+            switchRoomHref="/"
+            switchRoomLabel="다른 전시실 보기"
+          />
+        ) : (
+          <ul className="gap-compact-list">
+            {aiMentionedArtifacts.map((artifact) => {
+              const verifiedUrl = resolveSafeSourceQuestionUrl(
+                artifact.source_question_urls?.[0]
+              );
+              return (
+                <li key={artifact.name} className="gap-compact-row">
+                  <div className="gap-compact-top">
+                    <span className="gap-row-title">{artifact.name}</span>
+                    <span className="status-pill status-pill-neutral">
+                      <span className="status-dot status-dot-neutral" aria-hidden="true" />
+                      후보 제외
+                    </span>
+                  </div>
+                  <div className="gap-compact-meta num-tabular">
+                    <span>
+                      {artifact.mention_count}회 언급 · {measuredWeekLabel} ·{" "}
+                      {GENRANK_ATTRIBUTION.footerLabel}
+                    </span>
+                    {verifiedUrl ? (
+                      <>
+                        <span aria-hidden="true">·</span>
+                        <a
+                          href={verifiedUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="gap-row-link"
+                        >
+                          {GENRANK_ATTRIBUTION.sourceLinkLabel}
+                        </a>
+                      </>
+                    ) : null}
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </div>
 
       {/* Tab 2: 현재 닫힌 전시실 */}
@@ -215,36 +221,47 @@ export function GapDetailTabs({
         <p className="gap-panel-lead">
           휴실 기간 중 헛걸음을 막기 위해 자동으로 제외한 전시실입니다.
         </p>
-        <ul className="gap-compact-list">
-          {closedGalleries.map((gallery) => (
-            <li key={gallery.gallery_name} className="gap-compact-row">
-              <div className="gap-compact-top">
-                <span className="gap-row-title">{gallery.gallery_name}</span>
-                <span
-                  className={
-                    gallery.mentioned_in_ai_answers
-                      ? "status-pill status-pill-neutral"
-                      : "status-pill status-pill-warn"
-                  }
-                >
+        {closedGalleries.length === 0 ? (
+          <DataStateNotice
+            state="empty"
+            layout="banner"
+            message="현재 휴실로 제외된 전시실이 없습니다."
+            lastSyncedAt={lastSyncedAt}
+            switchRoomHref="/"
+            switchRoomLabel="다른 전시실 보기"
+          />
+        ) : (
+          <ul className="gap-compact-list">
+            {closedGalleries.map((gallery) => (
+              <li key={gallery.gallery_name} className="gap-compact-row">
+                <div className="gap-compact-top">
+                  <span className="gap-row-title">{gallery.gallery_name}</span>
                   <span
                     className={
                       gallery.mentioned_in_ai_answers
-                        ? "status-dot status-dot-neutral"
-                        : "status-dot status-dot-warn"
+                        ? "status-pill status-pill-neutral"
+                        : "status-pill status-pill-warn"
                     }
-                    aria-hidden="true"
-                  />
-                  {gallery.mentioned_in_ai_answers ? "휴실 · AI 안내" : "AI 안내 누락"}
-                </span>
-              </div>
-              <p className="gap-compact-meta num-tabular">
-                {gallery.closed_until}까지 휴실
-                {gallery.reason ? ` · ${gallery.reason}` : ""}
-              </p>
-            </li>
-          ))}
-        </ul>
+                  >
+                    <span
+                      className={
+                        gallery.mentioned_in_ai_answers
+                          ? "status-dot status-dot-neutral"
+                          : "status-dot status-dot-warn"
+                      }
+                      aria-hidden="true"
+                    />
+                    {gallery.mentioned_in_ai_answers ? "휴실 · AI 안내" : "AI 안내 누락"}
+                  </span>
+                </div>
+                <p className="gap-compact-meta num-tabular">
+                  {gallery.closed_until}까지 휴실
+                  {gallery.reason ? ` · ${gallery.reason}` : ""}
+                </p>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
 
       {/* Tab 3: 지금 열려 있는 1차 대상 전시실 */}

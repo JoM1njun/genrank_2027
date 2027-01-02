@@ -1,17 +1,26 @@
 "use client";
 
 /**
- * ① 오늘의 한 점 화면 (Apple HIG Progressive Disclosure 준수)
- * - Compact(<768px): 단일 컬럼 세로 스택 (탭/제목 -> 그림자 -> 액션/힌트) — 한 화면 밀도 유지
- * - Compact Height(<=740px, iPhone SE 등): clamp() 기반 밀도 축소로 모든 CTA가 끼지 않게 배치
- * - Regular(>=768px, 태블릿·데스크톱): 2단(좌: 그림자·위치 정보, 우: 탭·제목·액션·힌트) 적응형 그리드
- * - 데이터 교차 분석 근거는 /gap/[museum]/[week] 및 /gaps/[week]로,
- *   로컬 컬렉션·다음 갱신 예고는 ③ 열리는 이야기로 이관해 홈을 가볍게 유지한다.
+ * ① 오늘의 한 점 화면 (Apple HIG Progressive Disclosure · 전시실 미니멀리즘)
+ * - 캡슐형 가로 스크롤 전시실 필터 + 선형 SVG 아이콘
+ * - 실루엣 스테이지: 단일 표면 카드(--bg-surface + 1px 헤어라인) + 미세 radial 명도 분리
+ * - 버튼 3단계 위계: Primary(찾았어요) / Secondary(지금 여기서 1분 해 보기) / Text(힌트·없어요)
  * - 유물명·공식 설명·원본 사진은 절대 노출하지 않는다(스포일러 방지).
  */
 
 import { motion } from "motion/react";
 import type { DrawSuccessPayload } from "@/lib/server/snapshot-store";
+import {
+  IconCeladonVase,
+  IconClock,
+  IconHelpCircle,
+  IconLightbulb,
+  IconMapPin,
+  IconMuseum,
+  IconPorcelainJar,
+  IconScanCheck,
+  IconSearch,
+} from "./MuseumIcons";
 
 export type RoomFilterValue = "all" | "청자실" | "분청사기·백자실";
 
@@ -32,6 +41,12 @@ const ROOM_OPTIONS: Array<{ value: RoomFilterValue; label: string }> = [
   { value: "청자실", label: "청자실" },
   { value: "분청사기·백자실", label: "분청사기·백자실" },
 ];
+
+function RoomIcon({ room }: { room: RoomFilterValue }) {
+  if (room === "청자실") return <IconCeladonVase size={15} />;
+  if (room === "분청사기·백자실") return <IconPorcelainJar size={15} />;
+  return <IconMuseum size={15} />;
+}
 
 export function StepOneArtifact({
   artifact,
@@ -70,18 +85,23 @@ export function StepOneArtifact({
                 aria-pressed={isActive}
                 onClick={() => onChangeRoom(opt.value)}
               >
-                {opt.label}
+                <RoomIcon room={opt.value} />
+                <span>{opt.label}</span>
               </button>
             );
           })}
         </nav>
 
-        <header className="headline-block">
+        <header className="headline-block discover-headline-block">
+          <span className="mission-pill">오늘의 탐색 미션</span>
           <h1 id="step-one-heading" className="headline">
             AI가 말하지 않은
             <br />
             한 점입니다
           </h1>
+          <p className="discover-subcopy">
+            열린 전시실의 AI 미언급 유물을 그림자로 찾아, 휴대폰을 엎고 바라봅니다.
+          </p>
         </header>
       </div>
 
@@ -94,9 +114,12 @@ export function StepOneArtifact({
           className="silhouette-img"
         />
         <div className="stage-caption">
-          <p className="caption-main">이 그림자를 찾아보세요</p>
+          <p className="caption-main">
+            <IconSearch size={16} className="stage-caption-icon" />
+            <span>이 그림자를 찾아보세요</span>
+          </p>
           <p className="stage-status-line">
-            <span className="status-dot status-dot-open" aria-hidden="true" />
+            <IconMapPin size={14} className="stage-pin-icon" />
             <span className="status-label-open">지금 열림</span>
             <span className="status-sep" aria-hidden="true">
               ·
@@ -115,27 +138,33 @@ export function StepOneArtifact({
 
         <div className="action-stack">
           <button type="button" className="btn-primary" onClick={onFound}>
-            찾았어요
+            <IconScanCheck size={18} />
+            <span>찾았어요</span>
           </button>
           <button
             type="button"
             className="btn-secondary"
             onClick={onOpenOneMinuteTrial}
           >
-            지금 여기서 1분 해 보기
+            <IconClock size={17} />
+            <span>지금 여기서 1분 해 보기</span>
           </button>
         </div>
 
         <div className="discovery-utility-row">
           <button type="button" className="text-btn" onClick={onOpenHintDialog}>
-            {hintLevel === 0 ? "힌트 보기 (시대 · 위치)" : `힌트 다시 보기 (${hintLevel}단계)`}
+            <IconLightbulb size={15} />
+            <span>
+              {hintLevel === 0 ? "힌트 보기 (시대 · 위치)" : `힌트 다시 보기 (${hintLevel}단계)`}
+            </span>
           </button>
           <button
             type="button"
             className="text-btn text-btn-muted"
             onClick={onOpenMissingDialog}
           >
-            전시실에 없어요
+            <IconHelpCircle size={15} />
+            <span>전시실에 없어요</span>
           </button>
         </div>
       </div>

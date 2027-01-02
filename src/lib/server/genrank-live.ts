@@ -12,7 +12,6 @@
 
 import {
   GENRANK_ATTRIBUTION,
-  GENRANK_DETAIL_HUB_URLS,
   getMeasurementWeekStart,
   resolveSafeGenRankUrl,
   resolveSafeSourceQuestionUrl,
@@ -39,6 +38,44 @@ export type GenRankFallbackReason =
   | "network_or_timeout"
   | null;
 
+export type DataCacheSource =
+  | "live-api-cache"
+  | "live-api-fresh"
+  | "weekly-snapshot-fallback";
+
+/**
+ * 모든 서버 도메인 페이로드 및 API 응답에 공통 포함되는 조회·측정·캐시/폴백 출처 메타
+ * (API 키·시크릿·유물 스포일러 0건)
+ */
+export interface ResponseDataMeta {
+  /** 서버 응답 조회·생성 시각 (ISO-8601 UTC) */
+  queried_at: string;
+  /** 기준 측정 주 (YYYY-MM-DD) */
+  measured_week: string;
+  /** 누적 측정 주 수 */
+  measured_week_count: number;
+  /** 데이터 연동 모드 */
+  source_mode: "live-api" | "snapshot-fallback";
+  /** 세부 캐시/폴백 출처 식별자 */
+  cache_source: DataCacheSource;
+  /** 사람이 읽는 캐시/폴백 출처 라벨 */
+  cache_source_label: string;
+  /** 1시간 서버 메모리 캐시 적중 여부 */
+  cache_hit: boolean;
+  /** 주간 스냅샷 폴백 사용 여부 */
+  fallback_used: boolean;
+  /** 폴백 사유 (라이브 정상 시 null) */
+  fallback_reason: GenRankFallbackReason;
+  /** 마지막 정상 동기화 또는 스냅샷 생성 시각 (ISO-8601) */
+  last_synced_at: string;
+  /** 다음 월요일 주간 갱신 예정일 (YYYY-MM-DD) */
+  next_refresh_date: string;
+  /** 서버 캐시 재검증 주기(초) */
+  revalidate_seconds: number;
+  /** 결과 생성 경로 요약 */
+  generation_pipeline: string;
+}
+
 export interface GenRankSyncMetadata {
   source_mode: "live-api" | "snapshot-fallback";
   source_mode_label: string;
@@ -47,6 +84,10 @@ export interface GenRankSyncMetadata {
   api_endpoints_label: string;
   fallback_reason: GenRankFallbackReason;
   week_start: string;
+  queried_at: string;
+  cache_source: DataCacheSource;
+  cache_source_label: string;
+  cache_hit: boolean;
   total_categories_count: number;
   total_questions_count: number;
   mentioned_artifacts_count: number;
@@ -65,8 +106,14 @@ export interface GenRankSyncMetadata {
  * API 응답 상단에 첨부하는 경량 동기화 요약 (스포일러·시크릿 0건)
  */
 export interface PublicSyncMetaSummary {
+  queried_at: string;
+  measured_week: string;
   source_mode: "live-api" | "snapshot-fallback";
   source_mode_label: string;
+  cache_source: DataCacheSource;
+  cache_source_label: string;
+  cache_hit: boolean;
+  fallback_used: boolean;
   api_domain: string;
   api_endpoints: readonly string[];
   week_start: string;
@@ -93,6 +140,8 @@ export interface LiveGenRankProbeResult {
   verified_category_urls: string[];
   verified_brand_urls: string[];
   fetched_at: string;
+  queried_at: string;
+  cache_hit: boolean;
   stale_header: string | null;
   fallback_reason: GenRankFallbackReason;
 }
@@ -263,6 +312,8 @@ async function runLiveApiFetch(): Promise<LiveGenRankProbeResult> {
       verified_category_urls: [],
       verified_brand_urls: [],
       fetched_at: nowIso,
+      queried_at: nowIso,
+      cache_hit: false,
       stale_header: null,
       fallback_reason: "env_unconfigured",
     };
@@ -288,6 +339,8 @@ async function runLiveApiFetch(): Promise<LiveGenRankProbeResult> {
       verified_category_urls: [],
       verified_brand_urls: [],
       fetched_at: nowIso,
+      queried_at: nowIso,
+      cache_hit: false,
       stale_header: catRes.staleHeader,
       fallback_reason: catRes.errorKind === "none" ? "network_or_timeout" : catRes.errorKind,
     };
@@ -320,10 +373,11 @@ async function runLiveApiFetch(): Promise<LiveGenRankProbeResult> {
     const key = String(cat.key ?? cat.slug ?? cat.id ?? "").trim();
     if (!key) continue;
 
+    // API 응답에 실제 포함된 카테고리 상세 URL만 채택(임의 슬러그 추측 404 방지)
     const rawCatUrl =
       (typeof cat.url === "string" && cat.url) ||
       (typeof cat.page_url === "string" && cat.page_url) ||
-      GENRANK_DETAIL_HUB_URLS.categoryDetail(key);
+      null;
     const safeCatUrl = resolveSafeGenRankUrl(rawCatUrl, { isLiveVerified: true });
     if (safeCatUrl) {
       verifiedCategoryUrls.add(safeCatUrl);
@@ -374,12 +428,19 @@ async function runLiveApiFetch(): Promise<LiveGenRankProbeResult> {
       for (const canonical of extractCanonicalsFromUnknown(rRes.data)) {
         mentionedCanonicals.add(canonical);
       }
-      const brandCandidateUrl = resolveSafeGenRankUrl(
-        GENRANK_DETAIL_HUB_URLS.brandDetail("국립중앙박물관"),
-        { isLiveVerified: true }
-      );
-      if (brandCandidateUrl) {
-        verifiedBrandUrls.add(brandCandidateUrl);
+      // API 응답에 명시된 브랜드 URL이 있는 경우에만 채택(추측 경로 404 방지)
+      const resultItems = extractArray(rRes.data, ["brands", "results", "items"]);
+      for (const item of resultItems) {
+        if (typeof item !== "object" || item === null) continue;
+        const rec = item as Record<string, unknown>;
+        const rawBrandUrl =
+          (typeof rec.brand_url === "string" && rec.brand_url) ||
+          (typeof rec.brandUrl === "string" && rec.brandUrl) ||
+          null;
+        const safeBrandUrl = resolveSafeGenRankUrl(rawBrandUrl, { isLiveVerified: true });
+        if (safeBrandUrl) {
+          verifiedBrandUrls.add(safeBrandUrl);
+        }
       }
     }
   }
@@ -394,6 +455,8 @@ async function runLiveApiFetch(): Promise<LiveGenRankProbeResult> {
     verified_category_urls: Array.from(verifiedCategoryUrls),
     verified_brand_urls: Array.from(verifiedBrandUrls),
     fetched_at: nowIso,
+    queried_at: nowIso,
+    cache_hit: false,
     stale_header: staleHeader,
     fallback_reason: null,
   };
@@ -413,7 +476,11 @@ export async function probeGenRankLiveCached(
   const now = Date.now();
 
   if (memoryCache && memoryCache.cacheKey === weekKey && now < memoryCache.expiresAt) {
-    return memoryCache.result;
+    return {
+      ...memoryCache.result,
+      queried_at: new Date(now).toISOString(),
+      cache_hit: true,
+    };
   }
 
   if (!inFlightPromise) {
@@ -448,6 +515,20 @@ export function buildGenRankSyncMetadata(params: {
   const refDate = params.referenceDate ?? new Date();
   const { next_refresh_date, days_until_next_refresh } = computeNextMondayRefresh(refDate);
   const isLive = Boolean(params.liveProbe?.ok);
+  const cacheHit = Boolean(params.liveProbe?.cache_hit);
+  const queriedAt = params.liveProbe?.queried_at ?? refDate.toISOString();
+
+  const cacheSource: DataCacheSource = isLive
+    ? cacheHit
+      ? "live-api-cache"
+      : "live-api-fresh"
+    : "weekly-snapshot-fallback";
+  const cacheSourceLabel =
+    cacheSource === "live-api-cache"
+      ? "GenRank API 1시간 캐시 적중"
+      : cacheSource === "live-api-fresh"
+        ? "GenRank API 실시간 조회"
+        : "주간 스냅샷 폴백 (월요일 갱신)";
 
   const effectiveWeekStart =
     (isLive && params.liveProbe?.week_start) || params.snapshotWeekStart;
@@ -470,6 +551,10 @@ export function buildGenRankSyncMetadata(params: {
     api_endpoints_label: "GenRank API v2 (/categories · /questions · /results)",
     fallback_reason: isLive ? null : (params.liveProbe?.fallback_reason ?? "env_unconfigured"),
     week_start: effectiveWeekStart,
+    queried_at: queriedAt,
+    cache_source: cacheSource,
+    cache_source_label: cacheSourceLabel,
+    cache_hit: cacheHit,
     total_categories_count: isLive ? (params.liveProbe?.total_categories_count ?? 0) : 0,
     total_questions_count: effectiveQuestionsCount,
     mentioned_artifacts_count: effectiveMentionedCount,
@@ -489,12 +574,44 @@ export function buildGenRankSyncMetadata(params: {
 }
 
 /**
+ * 결과 생성 경로(추첨·공개·신고·상세·주간 빈틈)에 공통 부착하는 응답 메타 생성기
+ */
+export function buildResponseDataMeta(params: {
+  syncMeta: GenRankSyncMetadata;
+  measuredWeekCount: number;
+  generationPipeline: string;
+}): ResponseDataMeta {
+  const { syncMeta } = params;
+  return {
+    queried_at: syncMeta.queried_at,
+    measured_week: syncMeta.week_start,
+    measured_week_count: params.measuredWeekCount,
+    source_mode: syncMeta.source_mode,
+    cache_source: syncMeta.cache_source,
+    cache_source_label: syncMeta.cache_source_label,
+    cache_hit: syncMeta.cache_hit,
+    fallback_used: syncMeta.source_mode === "snapshot-fallback",
+    fallback_reason: syncMeta.fallback_reason,
+    last_synced_at: syncMeta.last_synced_at,
+    next_refresh_date: syncMeta.next_refresh_date,
+    revalidate_seconds: syncMeta.revalidate_seconds,
+    generation_pipeline: params.generationPipeline,
+  };
+}
+
+/**
  * 스포일러(live_mentioned_canonicals)와 내부 키를 제거한 API 응답용 동기화 메타 요약
  */
 export function toPublicSyncMetaSummary(meta: GenRankSyncMetadata): PublicSyncMetaSummary {
   return {
+    queried_at: meta.queried_at,
+    measured_week: meta.week_start,
     source_mode: meta.source_mode,
     source_mode_label: meta.source_mode_label,
+    cache_source: meta.cache_source,
+    cache_source_label: meta.cache_source_label,
+    cache_hit: meta.cache_hit,
+    fallback_used: meta.source_mode === "snapshot-fallback",
     api_domain: meta.api_domain,
     api_endpoints: meta.api_endpoints,
     week_start: meta.week_start,

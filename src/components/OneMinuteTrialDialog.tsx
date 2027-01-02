@@ -20,6 +20,7 @@ import type {
   ArtifactRevealPayload,
   DrawSuccessPayload,
 } from "@/lib/server/snapshot-store";
+import { IconClock, IconScanCheck, IconSearch } from "./MuseumIcons";
 
 interface OneMinuteTrialDialogProps {
   open: boolean;
@@ -127,6 +128,7 @@ export function OneMinuteTrialDialog({
             transition={{ duration: 0.2, ease: "easeOut" }}
             className="dialog-inner"
           >
+            <div className="sheet-handle" aria-hidden="true" />
             <div className="top-bar">
               <Dialog.Title className="step-label">지금 여기서 1분 해 보기</Dialog.Title>
               <Dialog.Close asChild>
@@ -164,7 +166,10 @@ export function OneMinuteTrialDialog({
                 className={isFaceDown ? "btn-primary" : "btn-secondary"}
                 onClick={() => void handleStartTrial()}
               >
-                {isFaceDown ? "뒤집고 이야기 열기 (Space)" : "엎어 두기 시작 (Space)"}
+                {isFaceDown ? <IconScanCheck size={17} /> : <IconClock size={17} />}
+                <span>
+                  {isFaceDown ? "뒤집고 이야기 열기 (Space)" : "엎어 두기 시작 (Space)"}
+                </span>
               </button>
 
               {artifact ? (
@@ -174,9 +179,12 @@ export function OneMinuteTrialDialog({
                   aria-expanded={previewOpen}
                   onClick={() => void handleToggleAnalysisPreview()}
                 >
-                  {previewOpen
-                    ? "분석 완료 예시 닫기"
-                    : "심사·데모용 분석 완료 예시 바로 보기"}
+                  <IconSearch size={15} />
+                  <span>
+                    {previewOpen
+                      ? "분석 완료 예시 닫기"
+                      : "심사·데모용 분석 완료 예시 바로 보기"}
+                  </span>
                 </button>
               ) : null}
             </div>
