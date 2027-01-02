@@ -20,7 +20,7 @@ import type {
   ArtifactRevealPayload,
   DrawSuccessPayload,
 } from "@/lib/server/snapshot-store";
-import { IconClock, IconScanCheck, IconSearch } from "./MuseumIcons";
+import { IconCheck, IconClock, IconSearch } from "./MuseumIcons";
 
 interface OneMinuteTrialDialogProps {
   open: boolean;
@@ -166,7 +166,7 @@ export function OneMinuteTrialDialog({
                 className={isFaceDown ? "btn-primary" : "btn-secondary"}
                 onClick={() => void handleStartTrial()}
               >
-                {isFaceDown ? <IconScanCheck size={17} /> : <IconClock size={17} />}
+                {isFaceDown ? <IconCheck size={18} /> : <IconClock size={17} />}
                 <span>
                   {isFaceDown ? "뒤집고 이야기 열기 (Space)" : "엎어 두기 시작 (Space)"}
                 </span>

@@ -478,7 +478,7 @@ export function OneArtifactExperience({
             layout="banner"
             message={
               drawError ??
-              "실시간 GenRank API 응답이 지연되어 마지막 정상 스냅샷 기준으로 안내하고 있습니다."
+              "실시간 응답 지연으로 최근 정상 스냅샷을 표시 중입니다."
             }
             lastSyncedAt={lastSyncedAt}
             measuredWeek={activeWeekStart}

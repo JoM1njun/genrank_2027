@@ -12,13 +12,13 @@ import { motion } from "motion/react";
 import type { DrawSuccessPayload } from "@/lib/server/snapshot-store";
 import {
   IconCeladonVase,
+  IconCheck,
   IconClock,
   IconHelpCircle,
   IconLightbulb,
   IconMapPin,
   IconMuseum,
   IconPorcelainJar,
-  IconScanCheck,
   IconSearch,
 } from "./MuseumIcons";
 
@@ -138,7 +138,7 @@ export function StepOneArtifact({
 
         <div className="action-stack">
           <button type="button" className="btn-primary" onClick={onFound}>
-            <IconScanCheck size={18} />
+            <IconCheck size={19} />
             <span>찾았어요</span>
           </button>
           <button

@@ -84,15 +84,11 @@ export function IconMapPin(props: IconProps) {
   );
 }
 
-/** 찾았어요 (뷰파인더 체크) */
-export function IconScanCheck(props: IconProps) {
+/** 찾았어요 / 완료 (깔끔한 선형 체크) */
+export function IconCheck(props: IconProps) {
   return (
-    <svg {...baseProps(props.size ?? 18, props)}>
-      <path d="M4 8V6a2 2 0 0 1 2-2h2" />
-      <path d="M16 4h2a2 2 0 0 1 2 2v2" />
-      <path d="M20 16v2a2 2 0 0 1-2 2h-2" />
-      <path d="M8 20H6a2 2 0 0 1-2-2v-2" />
-      <path d="m8.5 12.2 2.3 2.3 4.7-4.8" />
+    <svg {...baseProps(props.size ?? 19, props)} strokeWidth={2}>
+      <path d="m5 12.5 4.8 4.7L19 7.5" />
     </svg>
   );
 }

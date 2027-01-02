@@ -8,8 +8,8 @@ import { DataStateNotice } from "@/components/DataStateNotice";
 import { GenRankSourceLinks } from "@/components/GenRankSourceLinks";
 import {
   IconBarChart,
+  IconCheck,
   IconMapPin,
-  IconScanCheck,
 } from "@/components/MuseumIcons";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { getArtifactDetailPageDataHybrid } from "@/lib/server/snapshot-store";
@@ -137,8 +137,8 @@ export default async function ArtifactDetailPage({ params }: PageProps) {
               layout="banner"
               message={
                 data.data_meta.fallback_reason === "network_or_timeout"
-                  ? "실시간 GenRank API 응답이 지연되어 마지막 정상 스냅샷 기준으로 소장품 근거를 표시합니다."
-                  : "실시간 GenRank API 조회 중 오류가 발생해 마지막 정상 스냅샷 기준으로 표시합니다."
+                  ? "실시간 응답 지연으로 최근 정상 스냅샷을 표시 중입니다."
+                  : "요청 오류로 최근 정상 스냅샷을 표시 중입니다."
               }
               lastSyncedAt={data.data_meta.last_synced_at}
               measuredWeek={data.week_start}
@@ -322,7 +322,7 @@ export default async function ArtifactDetailPage({ params }: PageProps) {
                   href={`/?invite=${encodeURIComponent(data.artifact_id)}`}
                   className="btn-primary btn-link"
                 >
-                  <IconScanCheck size={17} />
+                  <IconCheck size={18} />
                   <span>이 그림자로 전시실에서 엎어 두기 시작</span>
                 </Link>
                 <Link

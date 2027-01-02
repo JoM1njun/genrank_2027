@@ -242,7 +242,7 @@ export function DataStateNotice({
     );
   }
 
-  // 2) 비차단 상단 배너 모드 (오류/지연/빈 결과 인라인 안내)
+  // 2) 비차단 상단 텍스트 스트립 모드 (카드 박스 없이 1px 헤어라인으로 컴팩트 정렬)
   if (layout === "banner") {
     const isError = state === "error";
     const isEmpty = state === "empty";
@@ -258,64 +258,72 @@ export function DataStateNotice({
         role={isError ? "alert" : "status"}
         aria-live={isError ? "assertive" : "polite"}
       >
-        <div className="status-banner-body">
-          <div className="status-banner-lead">
-            <span
-              className={
-                isError || isEmpty
-                  ? "status-dot status-dot-warn"
-                  : "status-dot status-dot-open"
-              }
-              aria-hidden="true"
-            />
-            <p className="status-banner-text">
-              {message ??
-                (isError
-                  ? "일시적인 요청 오류가 발생했습니다. 마지막 정상 스냅샷 기준으로 안내합니다."
-                  : isEmpty
-                    ? "조건에 맞는 결과가 없어 다른 전시실로 이동할 수 있습니다."
-                    : "응답이 지연되어 마지막 정상 스냅샷을 먼저 보여드립니다.")}
-            </p>
-          </div>
+        <div className="status-banner-lead">
+          <span
+            className={
+              isError || isEmpty
+                ? "status-dot status-dot-warn"
+                : "status-dot status-dot-open"
+            }
+            aria-hidden="true"
+          />
+          <p className="status-banner-text">
+            {message ??
+              (isError
+                ? "요청 오류로 최근 정상 스냅샷을 표시 중입니다."
+                : isEmpty
+                  ? "조건에 맞는 결과가 없어 다른 전시실로 이동할 수 있습니다."
+                  : "실시간 응답 지연으로 최근 정상 스냅샷을 표시 중입니다.")}
+          </p>
+        </div>
+
+        <div className="status-banner-subrow">
           <SnapshotTimestampMeta
             lastSyncedAt={lastSyncedAt}
             measuredWeek={measuredWeek}
           />
-        </div>
 
-        <div className="status-banner-actions">
-          {hasRetryAction ? (
-            <button
-              type="button"
-              className="text-btn status-banner-action-primary"
-              onClick={handleRetry}
-              disabled={isRefreshing}
-            >
-              {isRefreshing ? "불러오는 중..." : retryLabel}
-            </button>
-          ) : null}
-          {onSwitchRoom ? (
-            <button type="button" className="text-btn" onClick={onSwitchRoom}>
-              {switchRoomLabel}
-            </button>
-          ) : switchRoomHref ? (
-            <Link href={switchRoomHref} className="text-btn">
-              {switchRoomLabel}
-            </Link>
-          ) : null}
-          {secondaryAction?.onClick ? (
-            <button
-              type="button"
-              className="text-btn text-btn-muted"
-              onClick={secondaryAction.onClick}
-            >
-              {secondaryAction.label}
-            </button>
-          ) : secondaryAction?.href ? (
-            <Link href={secondaryAction.href} className="text-btn text-btn-muted">
-              {secondaryAction.label}
-            </Link>
-          ) : null}
+          <div className="status-banner-actions">
+            {hasRetryAction ? (
+              <button
+                type="button"
+                className="status-banner-action status-banner-action-primary"
+                onClick={handleRetry}
+                disabled={isRefreshing}
+              >
+                {isRefreshing ? "불러오는 중..." : retryLabel}
+              </button>
+            ) : null}
+            {onSwitchRoom ? (
+              <button
+                type="button"
+                className="status-banner-action"
+                onClick={onSwitchRoom}
+              >
+                {switchRoomLabel}
+              </button>
+            ) : switchRoomHref ? (
+              <Link href={switchRoomHref} className="status-banner-action">
+                {switchRoomLabel}
+              </Link>
+            ) : null}
+            {secondaryAction?.onClick ? (
+              <button
+                type="button"
+                className="status-banner-action status-banner-action-muted"
+                onClick={secondaryAction.onClick}
+              >
+                {secondaryAction.label}
+              </button>
+            ) : secondaryAction?.href ? (
+              <Link
+                href={secondaryAction.href}
+                className="status-banner-action status-banner-action-muted"
+              >
+                {secondaryAction.label}
+              </Link>
+            ) : null}
+          </div>
         </div>
       </div>
     );

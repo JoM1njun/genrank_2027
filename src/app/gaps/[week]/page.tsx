@@ -88,8 +88,8 @@ export default async function WeeklyGapsPage({ params }: PageProps) {
               layout="banner"
               message={
                 data.data_meta.fallback_reason === "network_or_timeout"
-                  ? "실시간 GenRank API 응답이 지연되어 마지막 정상 스냅샷 기준으로 주간 빈틈을 표시합니다."
-                  : "실시간 GenRank API 조회 오류가 발생해 마지막 정상 스냅샷 기준으로 표시합니다."
+                  ? "실시간 응답 지연으로 최근 정상 스냅샷을 표시 중입니다."
+                  : "요청 오류로 최근 정상 스냅샷을 표시 중입니다."
               }
               lastSyncedAt={data.data_meta.last_synced_at}
               measuredWeek={data.week_start}
