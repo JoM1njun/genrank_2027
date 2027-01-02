@@ -2,8 +2,9 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useTransition } from "react";
+import { useId, useState, useTransition } from "react";
 import type { DrawRelaxationOption } from "@/lib/server/snapshot-store";
+import { IconChevronDown } from "./MuseumIcons";
 
 export type DataStateKind = "loading" | "empty" | "error" | "slow";
 export type DataStateLayout = "section" | "banner";
@@ -27,6 +28,8 @@ export interface DataStateNoticeProps {
   lastSyncedAt?: string | null;
   /** 기준 측정 주 (YYYY-MM-DD) */
   measuredWeek?: string | null;
+  /** 캐시/폴백 출처 라벨 (예: 주간 스냅샷 폴백, 1시간 API 캐시 적중) */
+  cacheSourceLabel?: string | null;
   /** [다시 불러오기] 핸들러 (미지정 시 router.refresh() 실행) */
   onRetry?: () => void;
   retryLabel?: string;
@@ -149,6 +152,7 @@ export function DataStateNotice({
   isSlow = false,
   lastSyncedAt,
   measuredWeek,
+  cacheSourceLabel,
   onRetry,
   retryLabel = "다시 불러오기",
   onSwitchRoom,
@@ -162,6 +166,13 @@ export function DataStateNotice({
 }: DataStateNoticeProps) {
   const router = useRouter();
   const [isRefreshing, startRefresh] = useTransition();
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const detailsPanelId = useId();
+
+  const formattedSnapshotTime = formatSnapshotTimestampKst(lastSyncedAt);
+  const hasSnapshotDetails = Boolean(
+    formattedSnapshotTime || measuredWeek || cacheSourceLabel
+  );
 
   const handleRetry = () => {
     if (onRetry) {
@@ -242,7 +253,7 @@ export function DataStateNotice({
     );
   }
 
-  // 2) 비차단 상단 텍스트 스트립 모드 (카드 박스 없이 1px 헤어라인으로 컴팩트 정렬)
+  // 2) 비차단 상단 텍스트 스트립 모드 (한 줄 안내 기본 표시 + 부가 메타는 기본 접힘 토글)
   if (layout === "banner") {
     const isError = state === "error";
     const isEmpty = state === "empty";
@@ -278,11 +289,6 @@ export function DataStateNotice({
         </div>
 
         <div className="status-banner-subrow">
-          <SnapshotTimestampMeta
-            lastSyncedAt={lastSyncedAt}
-            measuredWeek={measuredWeek}
-          />
-
           <div className="status-banner-actions">
             {hasRetryAction ? (
               <button
@@ -324,7 +330,50 @@ export function DataStateNotice({
               </Link>
             ) : null}
           </div>
+
+          {hasSnapshotDetails ? (
+            <button
+              type="button"
+              className="status-banner-toggle"
+              aria-expanded={detailsOpen}
+              aria-controls={detailsPanelId}
+              onClick={() => setDetailsOpen((prev) => !prev)}
+            >
+              <span>{detailsOpen ? "스냅샷 정보 닫기" : "스냅샷 정보"}</span>
+              <IconChevronDown
+                size={14}
+                className={
+                  detailsOpen
+                    ? "disclosure-chevron disclosure-chevron-open"
+                    : "disclosure-chevron"
+                }
+              />
+            </button>
+          ) : null}
         </div>
+
+        {hasSnapshotDetails && detailsOpen ? (
+          <dl id={detailsPanelId} className="status-banner-details num-tabular">
+            {formattedSnapshotTime ? (
+              <div className="status-banner-detail-item">
+                <dt className="status-banner-detail-label">마지막 정상 스냅샷</dt>
+                <dd className="status-banner-detail-value">{formattedSnapshotTime}</dd>
+              </div>
+            ) : null}
+            {measuredWeek ? (
+              <div className="status-banner-detail-item">
+                <dt className="status-banner-detail-label">측정 주</dt>
+                <dd className="status-banner-detail-value">{measuredWeek}</dd>
+              </div>
+            ) : null}
+            {cacheSourceLabel ? (
+              <div className="status-banner-detail-item">
+                <dt className="status-banner-detail-label">캐시·폴백 출처</dt>
+                <dd className="status-banner-detail-value">{cacheSourceLabel}</dd>
+              </div>
+            ) : null}
+          </dl>
+        ) : null}
       </div>
     );
   }

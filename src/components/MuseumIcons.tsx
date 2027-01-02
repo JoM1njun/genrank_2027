@@ -179,3 +179,12 @@ export function IconArrowRight(props: IconProps) {
     </svg>
   );
 }
+
+/** 토글 화살표 (disclosure/accordion) */
+export function IconChevronDown(props: IconProps) {
+  return (
+    <svg {...baseProps(props.size ?? 14, props)}>
+      <path d="m6 9 6 6 6-6" />
+    </svg>
+  );
+}

@@ -482,6 +482,7 @@ export function OneArtifactExperience({
             }
             lastSyncedAt={lastSyncedAt}
             measuredWeek={activeWeekStart}
+            cacheSourceLabel={activeDataMeta?.cache_source_label ?? null}
             onRetry={() => void fetchDraw()}
             retryLabel="다시 불러오기"
             onSwitchRoom={handleSwitchOtherRoom}
@@ -501,6 +502,7 @@ export function OneArtifactExperience({
             isSlow={drawSlow}
             lastSyncedAt={lastSyncedAt}
             measuredWeek={activeWeekStart}
+            cacheSourceLabel={activeDataMeta?.cache_source_label ?? null}
             onRetry={() => void fetchDraw()}
             retryLabel="다시 불러오기"
             onSwitchRoom={handleSwitchOtherRoom}
@@ -517,6 +519,7 @@ export function OneArtifactExperience({
             message={drawError}
             lastSyncedAt={lastSyncedAt}
             measuredWeek={activeWeekStart}
+            cacheSourceLabel={activeDataMeta?.cache_source_label ?? null}
             onRetry={() => void fetchDraw()}
             retryLabel="다시 불러오기"
             onSwitchRoom={handleSwitchOtherRoom}

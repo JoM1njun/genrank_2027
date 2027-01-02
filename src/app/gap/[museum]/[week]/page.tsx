@@ -149,6 +149,7 @@ export default async function MuseumWeeklyGapPage({ params }: PageProps) {
               }
               lastSyncedAt={data.data_meta.last_synced_at}
               measuredWeek={data.week_start}
+              cacheSourceLabel={data.data_meta.cache_source_label}
               retryLabel="다시 불러오기"
               switchRoomHref="/"
               switchRoomLabel="다른 전시실 보기"
